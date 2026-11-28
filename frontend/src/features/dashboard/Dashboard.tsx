@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigationType,
+  useSearchParams,
+} from "react-router-dom";
 import { useResource } from "../../lib/resource";
 import type { Summary } from "../../lib/types";
 import { interpolateMoney, money, sumMoney } from "../../lib/money";
@@ -9,27 +14,17 @@ import Chart from "../../components/Chart";
 import StackedChart from "../../components/StackedChart";
 import { lightChartMarks } from "../../components/chartMarkReveal";
 import { createBeamMotion, elementCenter } from "./beamMotion";
+import FundsCompass, {
+  compassFilterKeys,
+  getCompassRings,
+} from "./FundsCompass";
+import type { CompassOption } from "./FundsCompass";
 
-const orbitColors = ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#b79eea"];
 const captureDuration = 420;
 const revealDuration = 1000;
 
-function percentages(amounts: number[]): number[] {
-  const total = amounts.reduce((sum, amount) => sum + amount, 0);
-  if (!total) return amounts.map(() => 0);
-  const exact = amounts.map((amount) => (amount / total) * 100);
-  const result = exact.map(Math.floor);
-  const remainder = 100 - result.reduce((sum, value) => sum + value, 0);
-  exact
-    .map((value, index) => ({ index, fraction: value - result[index] }))
-    .sort((left, right) => right.fraction - left.fraction)
-    .slice(0, remainder)
-    .forEach(({ index }) => result[index]++);
-  return result;
-}
-
 function flyCoin(
-  source: HTMLElement,
+  source: { x: number; y: number },
   dashboard: HTMLDivElement | null,
   label: string,
   percent: number,
@@ -39,35 +34,17 @@ function flyCoin(
   waitForChartData: (signal: AbortSignal) => Promise<void>,
 ) {
   const charts = dashboard?.querySelector<HTMLElement>(".dashboard-charts");
-  if (!dashboard || !charts) {
+  const core = dashboard?.querySelector<HTMLElement>(".dashboard-orbit-core");
+  if (!dashboard || !charts || !core) {
     onComplete();
     return () => {};
   }
-  const spark = dashboard?.querySelector<HTMLElement>(".dashboard-orbit-spark");
-  const point = spark?.querySelector<HTMLElement>(
-    ".dashboard-orbit-spark-point",
-  );
-  spark?.classList.add("is-transmuting");
-  const sourceBounds = source.getBoundingClientRect();
-  const start = (point ?? source).getBoundingClientRect();
-  const core = dashboard?.querySelector<HTMLElement>(".dashboard-orbit-core");
-  const coreBounds = core?.getBoundingClientRect();
-  const coreOffsetX = coreBounds
-    ? coreBounds.left + coreBounds.width / 2 - start.left - start.width / 2
-    : 0;
-  const coreOffsetY = coreBounds
-    ? coreBounds.top + coreBounds.height / 2 - start.top - start.height / 2
-    : 0;
-  const centerX = coreBounds
-    ? coreBounds.left + coreBounds.width / 2
-    : window.innerWidth / 2;
+  const start = core.getBoundingClientRect();
+  const centerX = start.left + start.width / 2;
   const centerY = Math.max(
-    (coreBounds
-      ? coreBounds.top + coreBounds.height / 2
-      : start.top + start.height / 2) + 180,
+    start.top + start.height / 2 + 180,
     window.innerHeight * 0.72,
   );
-  const offsetX = centerX - start.left - start.width / 2;
   const offsetY = centerY - start.top - start.height / 2;
   const animations = new Set<Animation>();
   const controller = new AbortController();
@@ -167,8 +144,6 @@ function flyCoin(
     window.removeEventListener("resize", finishImmediately);
     reducedMotion.removeEventListener("change", finishImmediately);
     coin.remove();
-    point?.classList.remove("is-hit");
-    spark?.classList.remove("is-transmuting");
   };
   const lightTarget = (target: HTMLElement, from: { x: number; y: number }) => {
     const canvas =
@@ -218,16 +193,10 @@ function flyCoin(
         animations.add(animation);
         return animation;
       });
-      const capture = point
-        ? beams.travel(
-            {
-              x: sourceBounds.left + sourceBounds.width / 2,
-              y: sourceBounds.top + sourceBounds.height / 2,
-            },
-            point,
-            { kind: "capture", duration: captureDuration },
-          )
-        : Promise.resolve();
+      const capture = beams.travel(source, core, {
+        kind: "capture",
+        duration: captureDuration,
+      });
       await Promise.all([
         capture,
         Promise.all(fades.map((fade) => fade.finished)).then(() => {
@@ -240,7 +209,6 @@ function flyCoin(
           onFadeOut();
         }),
       ]);
-      point?.classList.add("is-hit");
       coin.classList.add("is-morphing");
       document.body.append(coin);
       await play(
@@ -248,12 +216,12 @@ function flyCoin(
         [
           { transform: "translate(0, 0) scale(.14)", opacity: 0.9 },
           {
-            transform: `translate(${coreOffsetX * 0.5}px, ${coreOffsetY * 0.5}px) scale(.5)`,
+            transform: `translate(0px, 0px) scale(.5)`,
             opacity: 1,
             offset: 0.5,
           },
           {
-            transform: `translate(${coreOffsetX}px, ${coreOffsetY}px) scale(1)`,
+            transform: `translate(0px, 0px) scale(1)`,
             opacity: 1,
           },
         ],
@@ -268,19 +236,17 @@ function flyCoin(
         coin,
         [
           {
-            transform: `translate(${coreOffsetX}px, ${coreOffsetY}px) scale(1)`,
+            transform: `translate(0px, 0px) scale(1)`,
             opacity: 1,
           },
           {
-            transform: `translate(${offsetX}px, ${offsetY}px) scale(1)`,
+            transform: `translate(0px, ${offsetY}px) scale(1)`,
             opacity: 1,
           },
         ],
         430,
       );
       coin.classList.remove("is-descending");
-      point?.classList.remove("is-hit");
-      spark?.classList.remove("is-transmuting");
       await waitForChartData(controller.signal);
       if (stopped) return;
       if (!charts.isConnected) {
@@ -314,10 +280,10 @@ function flyCoin(
           coin,
           [
             {
-              transform: `translate(${offsetX}px, ${offsetY}px) scale(1) rotate(0)`,
+              transform: `translate(0px, ${offsetY}px) scale(1) rotate(0)`,
             },
             {
-              transform: `translate(${offsetX}px, ${launchOffsetY}px) scale(2.5) rotate(720deg)`,
+              transform: `translate(0px, ${launchOffsetY}px) scale(2.5) rotate(720deg)`,
             },
           ],
           520,
@@ -356,11 +322,11 @@ function flyCoin(
           coin,
           [
             {
-              transform: `translate(${offsetX}px, ${launchOffsetY}px) scale(2.5)`,
+              transform: `translate(0px, ${launchOffsetY}px) scale(2.5)`,
               opacity: 1,
             },
             {
-              transform: `translate(${offsetX}px, ${launchOffsetY}px) scale(3.3)`,
+              transform: `translate(0px, ${launchOffsetY}px) scale(3.3)`,
               opacity: 0,
             },
           ],
@@ -384,6 +350,8 @@ function flyCoin(
 
 export default function Dashboard() {
   const [params, setParams] = useSearchParams();
+  const { key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
   const [version, setVersion] = useState(0);
   const [animatedTotal, setAnimatedTotal] = useState<string | null>(null);
   const [transitioning, setTransitioning] = useState(false);
@@ -402,11 +370,21 @@ export default function Dashboard() {
     },
     [],
   );
+  useEffect(() => {
+    if (navigationType !== "POP") return;
+    coinCleanupRef.current?.();
+    if (returnTopTimerRef.current !== null)
+      window.clearTimeout(returnTopTimerRef.current);
+    setHeldData(null);
+    setTransitioning(false);
+    setAnimationDone(false);
+    setAnimatedTotal(null);
+  }, [locationKey, navigationType]);
   const filters = new URLSearchParams(params);
   if (!filters.has("savings_status")) filters.set("savings_status", "ACTIVE");
   const query = "?" + filters.toString();
   const compassParams = new URLSearchParams(filters);
-  compassParams.delete("category");
+  compassFilterKeys.forEach((key) => compassParams.delete(key));
   const compassQuery = "?" + compassParams.toString();
   const state = useResource<Summary>(
     "/analytics/summary/" + query,
@@ -483,7 +461,52 @@ export default function Dashboard() {
     );
   const data = heldData ?? state.data;
   const compassData = compass.data;
-  const selectedCategory = filters.get("category");
+  const rings = getCompassRings(compassData);
+  const filterKeys = compassFilterKeys.filter((key) =>
+    key === "legacy_owner" ? filters.has(key) : Boolean(filters.get(key)),
+  );
+  const hasCompassFilter = filterKeys.length > 0;
+  const selected =
+    filterKeys.length === 1
+      ? rings
+          .flatMap((ring) => ring.options)
+          .find((option) => filters.get(option.key) === option.value)
+      : undefined;
+  const selectCompassOption = (
+    option: CompassOption,
+    source: { x: number; y: number },
+  ) => {
+    const clearing =
+      selected?.key === option.key && selected.value === option.value;
+    const start = animatedTotal ?? data.total_amount;
+    const end = clearing ? compassData.total_amount : option.amount;
+    coinCleanupRef.current?.();
+    if (returnTopTimerRef.current !== null)
+      window.clearTimeout(returnTopTimerRef.current);
+    const motion = !window.matchMedia("(prefers-reduced-motion: reduce)")
+      .matches;
+    setHeldData(motion ? data : null);
+    setTransitioning(motion);
+    setAnimationDone(false);
+    setAnimatedTotal(motion ? start : null);
+    if (motion) {
+      coinCleanupRef.current = flyCoin(
+        source,
+        dashboardRef.current,
+        clearing ? "全部资产" : option.label,
+        clearing ? 100 : option.percent,
+        (progress) => setAnimatedTotal(interpolateMoney(start, end, progress)),
+        () => setAnimationDone(true),
+        () => setHeldData(null),
+        waitForChartData,
+      );
+    }
+    const next = new URLSearchParams(filters);
+    compassFilterKeys.forEach((key) => next.delete(key));
+    if (!clearing) next.set(option.key, option.value);
+    next.delete("page");
+    setParams(next);
+  };
   const trendRows = trend.data?.results ?? [];
   const maturityRows = data.maturity_summary ?? [];
   const maturityTotal = sumMoney(maturityRows.map((row) => row.total_amount));
@@ -491,20 +514,6 @@ export default function Dashboard() {
     0,
     ...maturityRows.map((row) => Number(row.total_amount)),
   );
-  const rankedCategories = [...compassData.category_summary]
-    .filter((row) => Number(row.total_amount) > 0)
-    .sort(
-      (left, right) => Number(right.total_amount) - Number(left.total_amount),
-    );
-  const focusedCategory = rankedCategories.find(
-    (row) => row.category === selectedCategory,
-  );
-  const orbitTotal = rankedCategories.reduce(
-    (total, row) => total + Number(row.total_amount),
-    0,
-  );
-  const orbitAmounts = rankedCategories.map((row) => Number(row.total_amount));
-  const orbitPercentages = percentages(orbitAmounts);
   const savingsTotal = sumMoney(
     compassData.category_summary
       .filter((row) => row.category === "SAVINGS")
@@ -515,21 +524,6 @@ export default function Dashboard() {
       .filter((row) => row.category !== "SAVINGS")
       .map((row) => row.total_amount),
   );
-  let orbitPosition = 0;
-  const orbitGradient = orbitTotal
-    ? `conic-gradient(from -90deg, ${orbitAmounts
-        .map((amount, index) => {
-          const start = orbitPosition;
-          orbitPosition += (amount / orbitTotal) * 100;
-          const color =
-            focusedCategory &&
-            rankedCategories[index]?.category !== selectedCategory
-              ? "#dbe3f2"
-              : orbitColors[index % orbitColors.length];
-          return `${color} ${start}% ${orbitPosition}%`;
-        })
-        .join(", ")})`
-    : "conic-gradient(from -90deg, #d8e2f5 0% 100%)";
   const memberCategories = data.category_summary.map((category) => ({
     label: category.category_display || category.category || "其他",
     values: data.owner_summary.map(
@@ -583,7 +577,7 @@ export default function Dashboard() {
           <div className="dashboard-hero-foot">
             {includesHistoricalRecords
               ? "包含历史状态记录，续存资金可能与当前资产重复"
-              : "每一道光，代表一类真实资产。"}
+              : "外圈成员 · 中圈银行 · 内圈类别"}
           </div>
           <div className="dashboard-structure" aria-label="资产结构金额">
             <div>
@@ -597,134 +591,28 @@ export default function Dashboard() {
           </div>
           <div className="dashboard-cockpit-signal">
             <span className="dashboard-cockpit-dot" aria-hidden="true" />
-            {focusedCategory
-              ? "罗盘保留全部类别 · 下方已筛选"
-              : "点击类别聚焦罗盘并筛选下方视图"}
+            {hasCompassFilter
+              ? "下方已按所选项目筛选"
+              : "点选扇区，查看对应资产"}
           </div>
         </div>
-        <section className="dashboard-orbit" aria-label="资金光环">
-          <div className="dashboard-orbit-field" aria-hidden="true">
-            <span className="dashboard-orbit-track dashboard-orbit-track-outer" />
-            <span className="dashboard-orbit-track dashboard-orbit-track-inner" />
-            <span className="dashboard-orbit-flow" />
-            <span className="dashboard-orbit-spark">
-              <span className="dashboard-orbit-spark-point" />
-            </span>
-            <span className="dashboard-orbit-aura" />
-            {Array.from({ length: 16 }, (_, index) => (
-              <span
-                key={index}
-                className="dashboard-orbit-beam"
-                style={{
-                  transform: `rotate(${index * 22.5}deg)`,
-                  animationDelay: `${index * -0.22}s`,
-                }}
-              />
-            ))}
-            <span
-              className="dashboard-orbit-progress"
-              style={{ background: orbitGradient }}
-            />
-          </div>
-          <div className="dashboard-orbit-core">
-            <span>
-              {includesHistoricalRecords ? "资产记录金额合计" : "家庭资产总额"}
-            </span>
-            <strong>¥{money(animatedTotal ?? data.total_amount)}</strong>
-            <small>
-              {focusedCategory
-                ? `已筛选 · ${focusedCategory.category_display}`
+        <FundsCompass
+          rings={rings}
+          selected={selected}
+          onSelect={selectCompassOption}
+        >
+          <span>
+            {includesHistoricalRecords ? "资产记录金额合计" : "家庭资产总额"}
+          </span>
+          <strong>¥{money(animatedTotal ?? data.total_amount)}</strong>
+          <small>
+            {selected
+              ? `${selected.label} · ${selected.percent}%`
+              : hasCompassFilter
+                ? "已筛选"
                 : activeScope}
-            </small>
-          </div>
-          <div className="dashboard-orbit-nodes">
-            {rankedCategories.map((row, index) => {
-              const angle =
-                -Math.PI / 2 +
-                (Math.PI * 2 * index) / rankedCategories.length +
-                (rankedCategories.length === 4 ? Math.PI / 4 : 0);
-              return (
-                <button
-                  key={row.category || index}
-                  type="button"
-                  className={`dashboard-orbit-node${focusedCategory ? (selectedCategory === row.category ? " is-selected" : " is-muted") : ""}`}
-                  style={
-                    {
-                      "--node-x": `${Math.cos(angle) * 220}px`,
-                      "--node-y": `${Math.sin(angle) * 220}px`,
-                    } as React.CSSProperties
-                  }
-                  onClick={(event) => {
-                    const clearingCategory = selectedCategory === row.category;
-                    const startAmount = animatedTotal ?? data.total_amount;
-                    const targetAmount = clearingCategory
-                      ? compassData.total_amount
-                      : row.total_amount;
-                    coinCleanupRef.current?.();
-                    if (returnTopTimerRef.current !== null)
-                      window.clearTimeout(returnTopTimerRef.current);
-                    if (
-                      !window.matchMedia("(prefers-reduced-motion: reduce)")
-                        .matches
-                    ) {
-                      setHeldData(data);
-                      setTransitioning(true);
-                      setAnimationDone(false);
-                      setAnimatedTotal(startAmount);
-                      coinCleanupRef.current = flyCoin(
-                        event.currentTarget,
-                        dashboardRef.current,
-                        clearingCategory
-                          ? "全部资产"
-                          : row.category_display || row.category || "资产",
-                        clearingCategory ? 100 : orbitPercentages[index],
-                        (progress) =>
-                          setAnimatedTotal(
-                            interpolateMoney(
-                              startAmount,
-                              targetAmount,
-                              progress,
-                            ),
-                          ),
-                        () => setAnimationDone(true),
-                        () => setHeldData(null),
-                        waitForChartData,
-                      );
-                    } else {
-                      setTransitioning(false);
-                      setAnimationDone(false);
-                      setHeldData(null);
-                      setAnimatedTotal(null);
-                    }
-                    const next = new URLSearchParams(filters);
-                    if (clearingCategory) next.delete("category");
-                    else next.set("category", row.category || "");
-                    next.delete("page");
-                    setParams(next);
-                  }}
-                  aria-label={`聚焦${row.category_display || row.category}，占比${orbitPercentages[index]}%`}
-                  aria-pressed={selectedCategory === row.category}
-                >
-                  <span
-                    className="dashboard-orbit-node-icon"
-                    style={{ color: orbitColors[index % orbitColors.length] }}
-                    aria-hidden="true"
-                  >
-                    ¥
-                  </span>
-                  <span className="dashboard-orbit-node-text">
-                    <span>{row.category_display || row.category}</span>
-                    <strong>{orbitPercentages[index]}%</strong>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="dashboard-halo-caption">
-            分类占比合计 {orbitTotal ? 100 : 0}% · {rankedCategories.length}{" "}
-            类资产
-          </div>
-        </section>
+          </small>
+        </FundsCompass>
         <div className="dashboard-hero-side">
           <div>
             <span className="dashboard-metric-icon" aria-hidden="true">
@@ -748,7 +636,7 @@ export default function Dashboard() {
             </span>
             <span>未来半年到期</span>
             <strong>
-              {data.demo && selectedCategory ? "—" : `¥${money(maturityTotal)}`}
+              {data.demo && hasCompassFilter ? "—" : `¥${money(maturityTotal)}`}
             </strong>
           </div>
         </div>
@@ -768,6 +656,9 @@ export default function Dashboard() {
             setParams(next);
           }}
           owners={data.owner_choices}
+          legacyOwners={rings[0].options
+            .filter((option) => option.key === "legacy_owner")
+            .map((option) => [option.value, option.label])}
           banks={data.bank_choices}
           categories={data.category_choices}
           statuses={data.status_choices}
@@ -832,8 +723,8 @@ export default function Dashboard() {
             <span className="dashboard-kicker">UPCOMING CASH FLOW</span>
             <h2>未来半年到期计划</h2>
             <p>
-              {data.demo && selectedCategory
-                ? "演示数据暂未提供按类别的到期时间明细。"
+              {data.demo && hasCompassFilter
+                ? "演示数据暂未提供筛选后的到期时间明细。"
                 : "仅统计当前筛选范围内、存续中且已填写到期日的资产。"}
             </p>
           </div>

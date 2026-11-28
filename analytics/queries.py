@@ -12,12 +12,15 @@ from funds.models import FundRecord, FundSnapshot
 
 def normalize_filters(params):
     """保留缺失状态与显式全部状态的区别。"""
-    return {
+    filters = {
         'owner': params.get('owner', '').strip(),
         'bank': params.get('bank', '').strip(),
         'category': params.get('category', '').strip(),
         'savings_status': params.get('savings_status', 'ACTIVE').strip(),
     }
+    if params.get('unclassified') in ('bank', 'category'):
+        filters['unclassified'] = params['unclassified']
+    return filters
 
 
 def _owner_filter(owner):
@@ -35,22 +38,34 @@ def _accumulate(rows, key, initial, amount, count):
     row['record_count'] += count
 
 
-def _filtered_records(filters, owner_id):
+def _filter_legacy_owner(records, owner):
+    if owner is None:
+        return records
+    match = Q(owner=owner)
+    if not owner:
+        match |= Q(owner__isnull=True)
+    return records.filter(match, user__isnull=True)
+
+
+def _filtered_records(filters, owner_id, legacy_owner=None):
     records = FundRecord.objects.all()
+    records = _filter_legacy_owner(records, legacy_owner)
     if owner_id is not None:
         records = records.filter(user_id=owner_id)
     if filters['owner']:
         records = records.filter(_owner_filter(filters['owner']))
     for field in ('bank', 'category', 'savings_status'):
-        if filters[field]:
+        if filters.get('unclassified') == field:
+            records = records.filter(**{field: ''})
+        elif filters[field]:
             records = records.filter(**{field: filters[field]})
     return records
 
 
-def summarize_assets(filters=None, *, owner_id=None):
+def summarize_assets(filters=None, *, owner_id=None, legacy_owner=None):
     """一次分组查询生成总计及四个维度，金额始终使用 Decimal。"""
     filters = normalize_filters(filters if filters is not None else {})
-    records = _filtered_records(filters, owner_id)
+    records = _filtered_records(filters, owner_id, legacy_owner)
     groups = records.order_by().values(
         'user_id', 'bank', 'category', 'savings_status',
         account_username=F('user__username'),
@@ -60,6 +75,11 @@ def summarize_assets(filters=None, *, owner_id=None):
             default=Value(''), output_field=CharField(),
         ),
     ).annotate(total_amount=Sum('amount'), record_count=Count('pk'))
+    return summarize_groups(groups)
+
+
+def summarize_groups(groups):
+    """将已筛选的资产分组汇总为罗盘和图表的统一口径。"""
     owners = {}
     owner_categories = {}
     dimensions = {
@@ -128,7 +148,9 @@ def summarize_assets(filters=None, *, owner_id=None):
     return result
 
 
-def get_maturity_summary(filters=None, *, owner_id=None, months=6):
+def get_maturity_summary(
+    filters=None, *, owner_id=None, legacy_owner=None, months=6,
+):
     """按当前筛选统计未来数月到期的存续资产，包含零值月份。"""
     filters = normalize_filters(filters if filters is not None else {})
     today = timezone.localdate()
@@ -137,7 +159,7 @@ def get_maturity_summary(filters=None, *, owner_id=None, months=6):
         year, month = divmod(today.year * 12 + today.month - 1 + offset, 12)
         return date(year, month + 1, 1)
 
-    records = _filtered_records(filters, owner_id).filter(
+    records = _filtered_records(filters, owner_id, legacy_owner).filter(
         savings_status='ACTIVE', due_date__gte=today,
         due_date__lt=month_start(months),
     )
@@ -167,9 +189,9 @@ def get_owner_choices():
     ]
 
 
-def get_snapshot_trend(owner='', *, owner_id=None):
+def get_snapshot_trend(owner='', *, owner_id=None, legacy_owner=None):
     """关联账号按当前用户名筛选，空关联历史只使用原名称。"""
-    snapshots = FundSnapshot.objects.all()
+    snapshots = _filter_legacy_owner(FundSnapshot.objects.all(), legacy_owner)
     if owner_id is not None:
         snapshots = snapshots.filter(user_id=owner_id)
     owner = owner.strip()

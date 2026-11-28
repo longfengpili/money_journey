@@ -5,6 +5,7 @@ export default function Filters({
   params,
   onChange,
   owners,
+  legacyOwners,
   banks,
   categories,
   statuses,
@@ -12,13 +13,26 @@ export default function Filters({
   params: URLSearchParams;
   onChange: (params: URLSearchParams) => void;
   owners: Member[];
+  legacyOwners?: Choices;
   banks: Choices;
   categories: Choices;
   statuses: Choices;
 }) {
   const change = (key: string, value: string) => {
     const next = new URLSearchParams(params);
-    next.set(key, value);
+    if (legacyOwners && key === "owner_id") {
+      next.delete("owner");
+      next.delete("owner_id");
+      next.delete("legacy_owner");
+      if (value.startsWith("legacy:")) next.set("legacy_owner", value.slice(7));
+      else if (value) next.set("owner_id", value);
+    } else {
+      if (params.get("unclassified") === key) next.delete("unclassified");
+      if (value === "__unclassified__") {
+        next.delete(key);
+        next.set("unclassified", key);
+      } else next.set(key, value);
+    }
     next.delete("page");
     onChange(next);
   };
@@ -27,13 +41,22 @@ export default function Filters({
       <Field label="所有者">
         <select
           aria-label="筛选所有者"
-          value={params.get("owner_id") ?? ""}
+          value={
+            legacyOwners && params.has("legacy_owner")
+              ? `legacy:${params.get("legacy_owner")}`
+              : (params.get("owner_id") ?? "")
+          }
           onChange={(e) => change("owner_id", e.target.value)}
         >
           <option value="">全家成员</option>
           {owners.map((member) => (
             <option key={member.id} value={member.id}>
               {member.first_name || member.username}
+            </option>
+          ))}
+          {legacyOwners?.map(([owner, label]) => (
+            <option key={`legacy:${owner}`} value={`legacy:${owner}`}>
+              {label}
             </option>
           ))}
         </select>
@@ -49,11 +72,17 @@ export default function Filters({
           <select
             aria-label={"筛选" + label}
             value={
-              params.get(key) ?? (key === "savings_status" ? "ACTIVE" : "")
+              params.get("unclassified") === key
+                ? "__unclassified__"
+                : (params.get(key) ??
+                  (key === "savings_status" ? "ACTIVE" : ""))
             }
             onChange={(e) => change(key, e.target.value)}
           >
             <option value="">全部{label}</option>
+            {params.get("unclassified") === key && (
+              <option value="__unclassified__">未填写{label}</option>
+            )}
             {choices.map(([code, text]) => (
               <option key={code} value={code}>
                 {text}

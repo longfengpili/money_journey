@@ -128,7 +128,7 @@ class AnalyticsPageTests(TestCase):
 
     def test_guest_demo_uses_json_and_ignores_real_assets(self):
         self.client.logout()
-        payload = self.summary(owner="before", bank="ICBC")
+        payload = self.summary(owner="before")
         self.assertEqual(payload["total_amount"], "1280000.00")
         self.assertEqual(
             [row["total_amount"] for row in payload["category_summary"]],

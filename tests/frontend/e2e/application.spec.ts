@@ -145,6 +145,33 @@ test("资金光环分类可筛选并恢复全量资产", async ({ page }) => {
   await expect(halo.getByText("¥1,280,000.00", { exact: true })).toBeVisible();
 });
 
+test("三圈罗盘按成员、银行和类别单独筛选", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/app/");
+  const halo = page.getByRole("region", { name: "资金光环" });
+  const total = halo.locator(".dashboard-orbit-core strong");
+  await expect(halo.locator("[data-compass-ring]")).toHaveCount(3);
+  await halo.getByRole("button", { name: "成员", exact: true }).click();
+  await halo.getByRole("button", { name: /聚焦张三/ }).click();
+  await expect(total).toHaveText("¥580,000.00");
+  await page.getByText("筛选资产视图", { exact: true }).click();
+  const ownerFilter = page.getByLabel("筛选所有者");
+  await expect(ownerFilter).toHaveValue("legacy:zhangsan");
+  await ownerFilter.selectOption("");
+  await expect(total).toHaveText("¥1,280,000.00");
+  await halo.getByRole("button", { name: /聚焦张三/ }).click();
+  await halo.getByRole("button", { name: "银行", exact: true }).click();
+  const bank = halo.getByRole("button", { name: /聚焦工商银行/ });
+  await bank.click();
+  await expect(total).toHaveText("¥420,000.00");
+  await expect(page).not.toHaveURL(/legacy_owner=/);
+  await bank.click();
+  await expect(total).toHaveText("¥1,280,000.00");
+  await halo.getByRole("button", { name: "类别", exact: true }).click();
+  await halo.getByRole("button", { name: /聚焦基金/ }).click();
+  await expect(total).toHaveText("¥100,000.00");
+});
+
 test("罗盘中心金额随光点飞行变化", async ({ page }) => {
   await page.goto("/app/");
   const total = page.locator(".dashboard-orbit-core strong");
@@ -182,6 +209,43 @@ test("罗盘中心金额随光点飞行变化", async ({ page }) => {
   await expect(total).toHaveText("¥1,280,000.00");
 });
 
+test("点击外圈扇区，光线从成员圈飞向罗盘中心", async ({ page }) => {
+  await page.goto("/app/");
+  const dial = page.locator(".dashboard-compass-stage svg");
+  await dial.scrollIntoViewIfNeeded();
+  const box = (await dial.boundingBox())!;
+  // 张三占 580000 / 1280000，选取外圈该段中点，验证真实扇区可点。
+  const angle = Math.PI * (580000 / 1280000 - 0.5);
+  const x = box.x + ((180 + 163 * Math.cos(angle)) / 360) * box.width;
+  const y = box.y + ((180 + 163 * Math.sin(angle)) / 360) * box.height;
+  await page.mouse.click(x, y);
+  const beam = page.locator(".dashboard-inbound-beam .dashboard-beam-path");
+  const miss = await beam.evaluate(
+    (element, start) => {
+      const path = element as SVGPathElement;
+      const actual = path.getPointAtLength(0);
+      return Math.hypot(actual.x - start.x, actual.y - start.y);
+    },
+    { x, y },
+  );
+  expect(miss).toBeLessThan(3);
+  await expect(page).toHaveURL(/legacy_owner=zhangsan/);
+  await expect(page.locator(".dashboard-orbit-core strong")).toHaveText(
+    "¥580,000.00",
+  );
+  await page.goBack();
+  await expect(
+    page.locator(".dashboard-filter-coin, .dashboard-beam"),
+  ).toHaveCount(0);
+  await expect(page.locator(".dashboard-orbit-core strong")).toHaveText(
+    "¥1,280,000.00",
+  );
+  await page.goForward();
+  await expect(
+    page.getByRole("button", { name: "成员", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
 test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 2000 });
   await page.goto("/app/");
@@ -197,9 +261,7 @@ test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
     const path = document.querySelector<SVGPathElement>(
       ".dashboard-inbound-beam .dashboard-beam-path",
     )!;
-    const point = document.querySelector<HTMLElement>(
-      ".dashboard-orbit-spark-point",
-    )!;
+    const point = document.querySelector<HTMLElement>(".dashboard-orbit-core")!;
     const end = path.getPointAtLength(path.getTotalLength());
     const target = point.getBoundingClientRect();
     return {

@@ -1073,3 +1073,141 @@
     animation: none;
   }
 }
+
+.dashboard-orbit.dashboard-compass {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 8px 0;
+}
+
+.dashboard-compass-stage {
+  position: relative;
+  width: min(100%, 380px);
+  aspect-ratio: 1;
+  isolation: isolate;
+  container-type: inline-size;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #eff4ff 28%,
+    #dce8ff80 62%,
+    transparent 73%
+  );
+}
+
+.dashboard-compass-stage > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dashboard-compass-track,
+.dashboard-compass-segment {
+  fill: none;
+  stroke-width: 20;
+}
+
+.dashboard-compass-track {
+  stroke: #dce5f6;
+  pointer-events: none;
+}
+
+.dashboard-compass-segment {
+  cursor: pointer;
+  pointer-events: visibleStroke;
+  transition:
+    opacity 180ms ease,
+    filter 180ms ease;
+}
+
+.dashboard-compass-segment.is-muted {
+  opacity: 0.32;
+}
+
+.dashboard-compass-segment:hover,
+.dashboard-compass-segment.is-selected {
+  opacity: 1;
+  filter: drop-shadow(0 0 5px #778de28c);
+}
+
+.dashboard-compass-stage > .dashboard-orbit-core {
+  top: 50%;
+  width: 51%;
+  height: 51%;
+  pointer-events: none;
+}
+
+.dashboard-compass-stage > .dashboard-orbit-core strong {
+  font-size: clamp(14px, 7cqi, 28px);
+}
+
+.dashboard-compass-stage > .dashboard-orbit-core small {
+  max-width: 88%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-compass-tabs,
+.dashboard-compass-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.dashboard-compass-tabs button,
+.dashboard-compass-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid #d9e1f2;
+  border-radius: 10px;
+  background: #ffffffdf;
+  color: #35456a;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dashboard-compass-tabs button[aria-pressed="true"],
+.dashboard-compass-options button[aria-pressed="true"] {
+  border-color: #8e8beb;
+  background: #ecedff;
+  color: #38358e;
+}
+
+.dashboard-compass-options button span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-compass-swatch {
+  flex: 0 0 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.dashboard-compass-total {
+  color: #536786;
+}
+
+@media (max-width: 620px) {
+  .dashboard-compass-tabs button,
+  .dashboard-compass-options button {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-compass-segment {
+    transition: none;
+  }
+}

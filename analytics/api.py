@@ -1,8 +1,5 @@
 """总览 JSON 适配，复用现有统计并保留游客演示。"""
 
-from copy import deepcopy
-from decimal import Decimal
-
 from django.contrib.auth.models import User
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny
@@ -10,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import can_write_assets
-from analytics.demo import DEMO_DATA, demo_maturity_summary, filter_demo_category
+from analytics.demo import summarize_demo
 from analytics.queries import (
     get_maturity_summary,
     get_snapshot_trend,
@@ -51,41 +48,16 @@ class SummaryApi(APIView):
         demo = not request.user.is_authenticated
         if not demo and not can_write_assets(request.user):
             raise PermissionDenied()
+        legacy_owner = request.GET.get("legacy_owner")
         if demo:
-            data = {
-                key: deepcopy(DEMO_DATA[key])
-                for key in (
-                    "owner_summary",
-                    "owner_category_summary",
-                    "bank_summary",
-                    "category_summary",
-                    "status_summary",
-                    "total_amount",
-                    "total_records",
-                    "owner_count",
-                )
-            }
-            # 演示银行维度与既有图表一致，保证各维度合计相同。
-            data["bank_summary"][-1]["total_amount"] = 0
-            for key in (
-                "owner_summary",
-                "owner_category_summary",
-                "bank_summary",
-                "category_summary",
-                "status_summary",
-            ):
-                for row in data[key]:
-                    row["total_amount"] = Decimal(str(row["total_amount"]))
-            data["total_amount"] = Decimal(str(data["total_amount"]))
-            data["maturity_summary"] = demo_maturity_summary()
-            if request.GET.get("category"):
-                filter_demo_category(data, request.GET["category"])
+            data = summarize_demo(request.GET)
         else:
+            owner_id = selected_owner(request.GET)
             data = summarize_assets(
-                request.GET, owner_id=selected_owner(request.GET)
+                request.GET, owner_id=owner_id, legacy_owner=legacy_owner,
             )
             data["maturity_summary"] = get_maturity_summary(
-                request.GET, owner_id=selected_owner(request.GET)
+                request.GET, owner_id=owner_id, legacy_owner=legacy_owner,
             )
         data.update(
             {
@@ -95,7 +67,10 @@ class SummaryApi(APIView):
                 "category_choices": FundRecord.CATEGORY_CHOICES,
                 "status_choices": FundRecord.SAVINGS_STATUS_CHOICES,
                 "filters": normalize_filters(
-                    {"category": request.GET.get("category", "")}
+                    {
+                        key: request.GET.get(key, "")
+                        for key in ("bank", "category", "unclassified")
+                    }
                     if demo else request.GET
                 ),
             }
@@ -112,6 +87,8 @@ class TrendApi(APIView):
         if not can_write_assets(request.user):
             raise PermissionDenied()
         rows = get_snapshot_trend(
-            request.GET.get("owner", ""), owner_id=selected_owner(request.GET)
+            request.GET.get("owner", ""),
+            owner_id=selected_owner(request.GET),
+            legacy_owner=request.GET.get("legacy_owner")
         )
         return Response(encode_values({"results": rows, "demo": False}))
