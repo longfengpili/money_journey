@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import {
   Link,
   useLocation,
@@ -14,6 +15,7 @@ import Chart from "../../components/Chart";
 import StackedChart from "../../components/StackedChart";
 import { lightChartMarks } from "../../components/chartMarkReveal";
 import { createBeamMotion, elementCenter } from "./beamMotion";
+import { createFishFlight } from "./fishMotion";
 import FundsCompass, {
   compassFilterKeys,
   getCompassRings,
@@ -21,6 +23,9 @@ import FundsCompass, {
 import type { CompassOption } from "./FundsCompass";
 
 const captureDuration = 420;
+const fishSwimDuration = 1100;
+const fishLeapDuration = 720;
+const fishTailFlickDuration = 320;
 const revealDuration = 1000;
 
 function flyCoin(
@@ -35,17 +40,14 @@ function flyCoin(
 ) {
   const charts = dashboard?.querySelector<HTMLElement>(".dashboard-charts");
   const core = dashboard?.querySelector<HTMLElement>(".dashboard-orbit-core");
+  const fish = dashboard?.querySelector<SVGGElement>(
+    ".dashboard-compass-goldfish",
+  );
   if (!dashboard || !charts || !core) {
     onComplete();
     return () => {};
   }
-  const start = core.getBoundingClientRect();
-  const centerX = start.left + start.width / 2;
-  const centerY = Math.max(
-    start.top + start.height / 2 + 180,
-    window.innerHeight * 0.72,
-  );
-  const offsetY = centerY - start.top - start.height / 2;
+  let coreBounds = core.getBoundingClientRect();
   const animations = new Set<Animation>();
   const controller = new AbortController();
   const revealedTargets = new Set<HTMLElement>();
@@ -54,6 +56,7 @@ function flyCoin(
   let cancelScroll: (() => void) | null = null;
   let progressFrame: number | null = null;
   let stopped = false;
+  let flight: ReturnType<typeof createFishFlight>;
   const coin = document.createElement("span");
   coin.className = "dashboard-filter-coin";
   coin.setAttribute("aria-hidden", "true");
@@ -64,8 +67,6 @@ function flyCoin(
   coinPercent.className = "dashboard-filter-coin-percent";
   coinPercent.textContent = `${percent}%`;
   coin.append(coinLabel, coinPercent);
-  coin.style.left = `${start.left + start.width / 2 - 22}px`;
-  coin.style.top = `${start.top + start.height / 2 - 22}px`;
   const getLightTargets = () => {
     const elements =
       dashboard?.querySelectorAll<HTMLElement>(
@@ -73,7 +74,8 @@ function flyCoin(
       ) ?? [];
     const targets = new Set<HTMLElement>();
     for (const element of elements) {
-      targets.add(element.closest<HTMLElement>(".chart") ?? element);
+      if (element.getClientRects().length)
+        targets.add(element.closest<HTMLElement>(".chart") ?? element);
     }
     return [...targets].map((impact) => ({
       impact,
@@ -103,7 +105,7 @@ function flyCoin(
     });
   };
   const play = (
-    element: HTMLElement,
+    element: Element,
     frames: Keyframe[],
     duration: number,
     delay = 0,
@@ -143,6 +145,8 @@ function flyCoin(
     }
     window.removeEventListener("resize", finishImmediately);
     reducedMotion.removeEventListener("change", finishImmediately);
+    flight?.element.remove();
+    flight?.restore();
     coin.remove();
   };
   const lightTarget = (target: HTMLElement, from: { x: number; y: number }) => {
@@ -193,9 +197,74 @@ function flyCoin(
         animations.add(animation);
         return animation;
       });
-      const capture = beams.travel(source, core, {
+      let journey: Promise<void> | undefined;
+      const capture = beams.travel(source, fish ?? core, {
         kind: "capture",
         duration: captureDuration,
+        onImpact: () => {
+          coreBounds = core.getBoundingClientRect();
+          if (!fish) return;
+          const caught = createFishFlight(fish, coreBounds);
+          if (!caught) return;
+          flight = caught;
+          const { element, swim, leap } = caught;
+          const sprite = element.querySelector(".dashboard-compass-goldfish")!;
+          const tail = sprite.querySelector(".dashboard-compass-fish-tail")!;
+          const sheen = sprite.querySelector(".dashboard-compass-fish-sheen")!;
+          element.dataset.phase = "swim";
+          document.body.append(element);
+          const restingGlow = "brightness(1) drop-shadow(0 0 4px #ec9b4570)";
+          journey = Promise.all([
+            play(element, swim, fishSwimDuration),
+            play(
+              sprite,
+              [
+                { filter: restingGlow },
+                {
+                  filter: "brightness(1.26) drop-shadow(0 0 7px #ffcc70)",
+                  offset: 0.26,
+                },
+                { filter: restingGlow },
+              ],
+              170,
+            ),
+            play(
+              tail,
+              [
+                { transform: "rotate(0deg)" },
+                { transform: "rotate(-12deg)", offset: 0.32 },
+                { transform: "rotate(10deg)", offset: 0.66 },
+                { transform: "rotate(0deg)" },
+              ],
+              fishTailFlickDuration,
+              fishSwimDuration - fishTailFlickDuration,
+            ),
+          ]).then(async () => {
+            element.dataset.phase = "leap";
+            await Promise.all([
+              play(element, leap, fishLeapDuration),
+              play(
+                tail,
+                [
+                  { transform: "scale(1)" },
+                  { transform: "scale(1.12, 1.6)", offset: 0.52 },
+                  { transform: "scale(1.12, 1.6)" },
+                ],
+                fishLeapDuration,
+              ),
+              play(
+                sheen,
+                [
+                  { strokeDashoffset: 34, opacity: 0.3 },
+                  { strokeDashoffset: -30, opacity: 1, offset: 0.5 },
+                  { strokeDashoffset: -75, opacity: 0.82 },
+                ],
+                fishLeapDuration,
+              ),
+            ]);
+          });
+          void journey.catch(() => {});
+        },
       });
       await Promise.all([
         capture,
@@ -209,6 +278,15 @@ function flyCoin(
           onFadeOut();
         }),
       ]);
+      await journey;
+      if (stopped) return;
+      flight?.element.remove();
+      const centerX = coreBounds.left + coreBounds.width / 2;
+      const compassY = coreBounds.top + coreBounds.height / 2;
+      const centerY = Math.max(compassY + 180, window.innerHeight * 0.72);
+      const offsetY = centerY - compassY;
+      coin.style.left = `${centerX - 22}px`;
+      coin.style.top = `${compassY - 22}px`;
       coin.classList.add("is-morphing");
       document.body.append(coin);
       await play(
@@ -353,6 +431,15 @@ export default function Dashboard() {
   const { key: locationKey } = useLocation();
   const navigationType = useNavigationType();
   const [version, setVersion] = useState(0);
+  const [showMaturityDetails, setShowMaturityDetails] = useState(
+    () => window.matchMedia("(min-width: 761px)").matches,
+  );
+  useEffect(() => {
+    const layout = window.matchMedia("(min-width: 761px)");
+    const update = () => setShowMaturityDetails(layout.matches);
+    layout.addEventListener("change", update);
+    return () => layout.removeEventListener("change", update);
+  }, []);
   const [animatedTotal, setAnimatedTotal] = useState<string | null>(null);
   const [transitioning, setTransitioning] = useState(false);
   const [animationDone, setAnimationDone] = useState(false);
@@ -510,22 +597,31 @@ export default function Dashboard() {
   const trendRows = trend.data?.results ?? [];
   const maturityRows = data.maturity_summary ?? [];
   const maturityTotal = sumMoney(maturityRows.map((row) => row.total_amount));
-  const maturityPeak = Math.max(
-    0,
-    ...maturityRows.map((row) => Number(row.total_amount)),
-  );
+  const nearestMaturity = maturityRows.find((row) => row.record_count > 0);
   const savingsTotal = sumMoney(
-    compassData.category_summary
+    data.category_summary
       .filter((row) => row.category === "SAVINGS")
       .map((row) => row.total_amount),
   );
   const otherTotal = sumMoney(
-    compassData.category_summary
+    data.category_summary
       .filter((row) => row.category !== "SAVINGS")
       .map((row) => row.total_amount),
   );
+  const categoryColors: Record<string, string> = {
+    SAVINGS: "#6966c8",
+    CURRENT: "#298d89",
+    WEALTH_MANAGEMENT: "#9875b9",
+    FUND: "#4e8abd",
+    STOCK: "#9a668d",
+    BOND: "#566dae",
+    INSURANCE: "#4b8873",
+  };
+  const categoryColor = (code?: string) =>
+    categoryColors[code ?? ""] ?? "#78849b";
   const memberCategories = data.category_summary.map((category) => ({
     label: category.category_display || category.category || "其他",
+    color: categoryColor(category.category),
     values: data.owner_summary.map(
       (owner) =>
         data.owner_category_summary?.find(
@@ -545,6 +641,50 @@ export default function Dashboard() {
         )?.[1] || "筛选状态";
   const includesHistoricalRecords =
     !data.demo && filters.get("savings_status") !== "ACTIVE";
+  const baseline = Number(compassData.total_amount);
+  const scopeShare = new Intl.NumberFormat("zh-CN", {
+    style: "percent",
+    maximumFractionDigits: 2,
+  }).format(
+    baseline ? Number(selected?.amount ?? data.total_amount) / baseline : 0,
+  );
+  const totalLabel = selected
+    ? `${selected.label}总额`
+    : hasCompassFilter
+      ? "所选资产总额"
+      : includesHistoricalRecords
+        ? "资产记录金额合计"
+        : "家庭资产总额";
+  const compassAmount = `¥${money(animatedTotal ?? data.total_amount)}`;
+  // 用字形宽度估算字号上限，保留手机端金额的分位和小数。
+  const amountPunctuation = compassAmount.replace(/[^,.]/g, "").length;
+  const amountWidth =
+    (compassAmount.length - amountPunctuation) * 0.6 + amountPunctuation * 0.25;
+  const filterLabels = rings
+    .flatMap((ring) => ring.options)
+    .filter((option) => filters.get(option.key) === option.value)
+    .map((option) => option.label);
+  const scopeLabel = [
+    activeScope,
+    ...filterLabels,
+    filters.get("owner"),
+    hasCompassFilter && !filterLabels.length && !filters.get("owner")
+      ? "已筛选"
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const noDemoMaturity = data.demo && hasCompassFilter;
+  const applyFilters = (next: URLSearchParams) => {
+    coinCleanupRef.current?.();
+    if (returnTopTimerRef.current !== null)
+      window.clearTimeout(returnTopTimerRef.current);
+    setTransitioning(false);
+    setAnimationDone(false);
+    setHeldData(null);
+    setAnimatedTotal(null);
+    setParams(next);
+  };
   return (
     <div
       className={`dashboard${state.loading && !transitioning ? " dashboard-filtering" : ""}`}
@@ -552,27 +692,26 @@ export default function Dashboard() {
     >
       <PageTitle
         title="家庭资金总览"
-        detail="看清每一份资产的去向，规划家庭的下一步。"
+        detail={scopeLabel}
         actions={
-          <Button onClick={() => setVersion(version + 1)}>刷新数据</Button>
+          <>
+            {data.demo && (
+              <Link to="/login" className="button primary">
+                登录查看真实资产
+              </Link>
+            )}
+            {(hasCompassFilter ||
+              filters.get("savings_status") !== "ACTIVE") && (
+              <Button onClick={() => applyFilters(new URLSearchParams())}>
+                清除筛选
+              </Button>
+            )}
+            <Button onClick={() => setVersion(version + 1)}>刷新数据</Button>
+          </>
         }
       />
-      {data.demo && (
-        <section className="dashboard-login-prompt" aria-label="登录提示">
-          <div>
-            <h2>当前展示演示数据</h2>
-            <p>登录后查看真实的家庭资产、成员和资金趋势。</p>
-          </div>
-          <Link to="/login" className="button primary">
-            登录查看真实资产
-          </Link>
-        </section>
-      )}
       <div className="dashboard-hero dashboard-cockpit">
         <div className="dashboard-hero-main">
-          <div className="dashboard-eyebrow">
-            FAMILY PORTFOLIO · {activeScope}
-          </div>
           <h2 className="dashboard-halo-heading">资金罗盘</h2>
           <div className="dashboard-hero-foot">
             {includesHistoricalRecords
@@ -591,9 +730,7 @@ export default function Dashboard() {
           </div>
           <div className="dashboard-cockpit-signal">
             <span className="dashboard-cockpit-dot" aria-hidden="true" />
-            {hasCompassFilter
-              ? "下方已按所选项目筛选"
-              : "点选扇区，查看对应资产"}
+            {hasCompassFilter ? "下方已按所选项目筛选" : "点选外围标签筛选资产"}
           </div>
         </div>
         <FundsCompass
@@ -601,16 +738,16 @@ export default function Dashboard() {
           selected={selected}
           onSelect={selectCompassOption}
         >
-          <span>
-            {includesHistoricalRecords ? "资产记录金额合计" : "家庭资产总额"}
-          </span>
-          <strong>¥{money(animatedTotal ?? data.total_amount)}</strong>
+          <span title={totalLabel}>{totalLabel}</span>
+          <strong
+            style={{ "--compass-amount-em": amountWidth } as CSSProperties}
+          >
+            {compassAmount}
+          </strong>
           <small>
-            {selected
-              ? `${selected.label} · ${selected.percent}%`
-              : hasCompassFilter
-                ? "已筛选"
-                : activeScope}
+            {hasCompassFilter
+              ? `占${includesHistoricalRecords ? "资产记录金额" : "家庭资产"} ${scopeShare}`
+              : activeScope}
           </small>
         </FundsCompass>
         <div className="dashboard-hero-side">
@@ -626,7 +763,7 @@ export default function Dashboard() {
             <span className="dashboard-metric-icon" aria-hidden="true">
               ◉
             </span>
-            <span>家庭成员</span>
+            <span>涉及成员</span>
             <strong>{data.owner_count}</strong>
             <small>位</small>
           </div>
@@ -634,10 +771,15 @@ export default function Dashboard() {
             <span className="dashboard-metric-icon" aria-hidden="true">
               ↗
             </span>
-            <span>未来半年到期</span>
+            <span>
+              最近到期月{nearestMaturity && ` · ${nearestMaturity.month}`}
+            </span>
             <strong>
-              {data.demo && hasCompassFilter ? "—" : `¥${money(maturityTotal)}`}
+              {nearestMaturity
+                ? `¥${money(nearestMaturity.total_amount)}`
+                : "—"}
             </strong>
+            <a href="#dashboard-maturity">查看到期计划</a>
           </div>
         </div>
       </div>
@@ -645,16 +787,7 @@ export default function Dashboard() {
         <summary>筛选资产视图</summary>
         <Filters
           params={filters}
-          onChange={(next) => {
-            coinCleanupRef.current?.();
-            if (returnTopTimerRef.current !== null)
-              window.clearTimeout(returnTopTimerRef.current);
-            setTransitioning(false);
-            setAnimationDone(false);
-            setHeldData(null);
-            setAnimatedTotal(null);
-            setParams(next);
-          }}
+          onChange={applyFilters}
           owners={data.owner_choices}
           legacyOwners={rings[0].options
             .filter((option) => option.key === "legacy_owner")
@@ -664,12 +797,91 @@ export default function Dashboard() {
           statuses={data.status_choices}
         />
       </details>
+      <section
+        id="dashboard-maturity"
+        className="card dashboard-maturity dashboard-motion"
+        aria-busy={state.loading || transitioning}
+      >
+        <div className="dashboard-maturity-title">
+          <div>
+            <h2>未来半年到期计划</h2>
+            <p>
+              {noDemoMaturity
+                ? "演示数据暂未提供筛选后的到期时间明细。"
+                : `存续中 · ${maturityRows.length ? `${maturityRows[0].month} 至 ${maturityRows.at(-1)?.month}` : "未来六个自然月"}`}
+            </p>
+          </div>
+          {!noDemoMaturity && (
+            <span className="dashboard-maturity-badge">
+              合计 ¥{money(maturityTotal)}
+            </span>
+          )}
+        </div>
+        <div className="dashboard-maturity-content">
+          <div className="dashboard-maturity-chart">
+            <Chart
+              aurora
+              title="未来半年到期金额"
+              compactAxis
+              labels={maturityRows.map((row) => row.month.slice(5) + "月")}
+              values={maturityRows.map((row) => row.total_amount)}
+              colors={maturityRows.map((row) =>
+                row === nearestMaturity ? "#b46b33" : "#879ec6",
+              )}
+              emptyText={
+                noDemoMaturity ? "当前演示筛选下无可用到期数据" : "暂无到期计划"
+              }
+            />
+          </div>
+          {maturityRows.length > 0 && (
+            <details
+              className="dashboard-maturity-details"
+              open={showMaturityDetails}
+              onToggle={(event) =>
+                setShowMaturityDetails(event.currentTarget.open)
+              }
+            >
+              <summary>到期明细</summary>
+              <div className="dashboard-maturity-table table-wrap">
+                <table aria-label="未来半年到期明细">
+                  <thead>
+                    <tr>
+                      <th>月份</th>
+                      <th>笔数</th>
+                      <th className="money">到期金额</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {maturityRows.map((row) => (
+                      <tr
+                        key={row.month}
+                        className={
+                          row === nearestMaturity ? "is-nearest" : undefined
+                        }
+                      >
+                        <td>
+                          {row.month}
+                          {row === nearestMaturity && <small>最近</small>}
+                        </td>
+                        <td>{row.record_count}</td>
+                        <td className="money">¥{money(row.total_amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!maturityRows.length && (
+                  <div className="empty">暂无到期计划数据</div>
+                )}
+              </div>
+            </details>
+          )}
+        </div>
+      </section>
       <div className="dashboard-section-heading dashboard-motion">
         <div>
-          <span className="dashboard-kicker">PORTFOLIO INSIGHTS</span>
           <h2>资产透视</h2>
         </div>
-        <span>使用上方筛选条件查看银行、类别与成员数据</span>
+        <span>{scopeLabel}</span>
       </div>
       <div
         className="dashboard-charts"
@@ -684,8 +896,12 @@ export default function Dashboard() {
             aurora
             title="银行资金分布"
             type="horizontalBar"
-            labels={data.bank_summary.map((row) => row.bank_display || "")}
+            labels={data.bank_summary.map(
+              (row) => row.bank_display || row.bank || "未填写银行",
+            )}
             values={data.bank_summary.map((row) => row.total_amount)}
+            colors="#6966c8"
+            shareOf={data.total_amount}
           />
         </section>
         <section className="card dashboard-chart-card dashboard-motion">
@@ -695,12 +911,16 @@ export default function Dashboard() {
           </div>
           <Chart
             aurora
-            type="doughnut"
+            type="horizontalBar"
             title="资产类别分布"
             labels={data.category_summary.map(
-              (row) => row.category_display || "",
+              (row) => row.category_display || row.category || "未填写类别",
             )}
             values={data.category_summary.map((row) => row.total_amount)}
+            colors={data.category_summary.map((row) =>
+              categoryColor(row.category),
+            )}
+            shareOf={data.total_amount}
           />
         </section>
         <section className="card dashboard-chart-card dashboard-motion">
@@ -711,93 +931,32 @@ export default function Dashboard() {
           <StackedChart
             aurora
             labels={data.owner_summary.map(
-              (row) => row.first_name || "待核对所有者",
+              (row) => row.first_name || row.owner || "待核对所有者",
             )}
             series={memberCategories}
+            totals={data.owner_summary.map((row) => row.total_amount)}
           />
         </section>
       </div>
-      <section className="card dashboard-maturity dashboard-motion">
-        <div className="dashboard-maturity-title">
-          <div>
-            <span className="dashboard-kicker">UPCOMING CASH FLOW</span>
-            <h2>未来半年到期计划</h2>
-            <p>
-              {data.demo && hasCompassFilter
-                ? "演示数据暂未提供筛选后的到期时间明细。"
-                : "仅统计当前筛选范围内、存续中且已填写到期日的资产。"}
-            </p>
-          </div>
-          <span className="dashboard-maturity-badge">未来 6 个月</span>
-        </div>
-        <div className="dashboard-maturity-content">
-          <div className="dashboard-maturity-chart">
-            <Chart
-              aurora
-              title="未来半年到期金额"
-              labels={maturityRows.map((row) => row.month.slice(5) + "月")}
-              values={maturityRows.map((row) => row.total_amount)}
-            />
-          </div>
-          <div className="dashboard-maturity-table table-wrap">
-            <table aria-label="未来半年到期明细">
-              <thead>
-                <tr>
-                  <th>月份</th>
-                  <th>笔数</th>
-                  <th className="money">到期金额</th>
-                </tr>
-              </thead>
-              <tbody>
-                {maturityRows.map((row, index) => (
-                  <tr key={row.month}>
-                    <td>
-                      {row.month}
-                      <span
-                        className="dashboard-maturity-meter"
-                        aria-hidden="true"
-                      >
-                        <span
-                          style={{
-                            width: `${maturityPeak ? (Number(row.total_amount) / maturityPeak) * 100 : 0}%`,
-                            animationDelay: `${index * 80}ms`,
-                          }}
-                        />
-                      </span>
-                    </td>
-                    <td>{row.record_count}</td>
-                    <td className="money">¥{money(row.total_amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!maturityRows.length && (
-              <div className="empty">暂无到期计划数据</div>
-            )}
-          </div>
-        </div>
-      </section>
       <ErrorNotice error={trend.error} />
       {trendRows.length > 0 && (
         <section className="card dashboard-trend dashboard-motion">
           <div className="dashboard-chart-heading">
             <h3>资金快照历史趋势</h3>
-            <span>每日 ACTIVE 快照</span>
+            <span>存续资产 · 仅按成员筛选</span>
           </div>
-          <p className="section-note">
-            仅跟随所有者筛选；其他筛选用于实时统计。
-          </p>
           <Chart
             aurora
             title="资金快照趋势"
+            compactAxis
             type="line"
             labels={trendRows.map((row) => row.snapshot_date)}
             values={trendRows.map((row) => row.total_amount)}
           />
         </section>
       )}
-      <section className="card dashboard-members dashboard-motion">
-        <h2>成员明细</h2>
+      <details className="card dashboard-members dashboard-motion">
+        <summary>成员明细</summary>
         <div className="table-wrap">
           <table>
             <thead>
@@ -811,7 +970,7 @@ export default function Dashboard() {
               {data.owner_summary.map((row, index) => (
                 <tr key={index}>
                   <td className="break">
-                    {row.first_name || "待核对所有者"}
+                    {row.first_name || row.owner || "待核对所有者"}
                     <span className="dashboard-member-track" aria-hidden="true">
                       <span
                         style={{
@@ -830,7 +989,7 @@ export default function Dashboard() {
             <div className="empty">暂无符合筛选的资产</div>
           )}
         </div>
-      </section>
+      </details>
     </div>
   );
 }

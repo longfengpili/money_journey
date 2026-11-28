@@ -321,10 +321,10 @@
   inset: -1px;
   z-index: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 32% 25%, #b8baff, #7079e7 72%);
+  background: radial-gradient(circle at 32% 25%, #fff4cb, #eaa04a 72%);
   box-shadow:
-    0 0 0 5px #777be42b,
-    0 0 18px #777be495;
+    0 0 0 5px #f4bf632e,
+    0 0 18px #efaf6095;
   animation: cockpit-coin-morph 600ms ease-in both;
 }
 
@@ -1076,16 +1076,13 @@
 
 .dashboard-orbit.dashboard-compass {
   display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 10px;
+  place-items: center;
   min-height: 0;
-  padding: 8px 0;
+  padding: 0;
 }
 
 .dashboard-compass-stage {
   position: relative;
-  width: min(100%, 380px);
   aspect-ratio: 1;
   isolation: isolate;
   container-type: inline-size;
@@ -1105,33 +1102,164 @@
   overflow: visible;
 }
 
-.dashboard-compass-track,
-.dashboard-compass-segment {
-  fill: none;
-  stroke-width: 20;
-}
-
-.dashboard-compass-track {
-  stroke: #dce5f6;
+.dashboard-compass-ticks,
+.dashboard-compass-stage .dashboard-orbit-spark {
+  transform-origin: 50% 50%;
   pointer-events: none;
 }
 
+.dashboard-compass-ticks {
+  fill: none;
+  stroke: #495e903b;
+  stroke-dasharray: 1 6;
+  animation: cockpit-turn 32s linear infinite reverse;
+}
+
+.dashboard-compass-spark-trail {
+  fill: none;
+  stroke: #eead637a;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 7 100;
+  stroke-dashoffset: 7;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  opacity: 0.6;
+}
+
+.dashboard-compass-goldfish {
+  filter: drop-shadow(0 0 4px #ec9b4570);
+}
+
+.dashboard-compass-stage .dashboard-orbit-spark.is-caught {
+  animation-play-state: paused;
+  visibility: hidden;
+}
+
+.dashboard-fish-flight {
+  position: fixed;
+  z-index: 1002;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.dashboard-compass-fish-tail {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: compass-tail-swim 520ms ease-in-out infinite alternate;
+}
+
+.dashboard-fish-flight .dashboard-compass-fish-tail {
+  animation: none;
+}
+
+.dashboard-compass-fish-fin {
+  transform-box: fill-box;
+  transform-origin: right top;
+  animation: compass-fin-drift 740ms ease-in-out infinite alternate;
+}
+
+.dashboard-fish-flight .dashboard-compass-fish-fin {
+  animation-duration: 1480ms;
+}
+
+.dashboard-compass-fish-sheen {
+  opacity: 0.7;
+  stroke: #fff0b2;
+  stroke-width: 1.85;
+  stroke-dasharray: 34 100;
+  stroke-dashoffset: -36;
+  filter: drop-shadow(0 0 1.2px #f6b443);
+  animation: compass-scale-shimmer 3.4s ease-in-out infinite;
+}
+
+.dashboard-fish-flight[data-phase="swim"] .dashboard-compass-fish-sheen {
+  animation-duration: 6.8s;
+}
+
+.dashboard-fish-flight[data-phase="leap"] .dashboard-compass-fish-sheen {
+  stroke-width: 2.4;
+  stroke-dasharray: 52 100;
+  filter: drop-shadow(0 0 3px #ffbb46);
+  animation: none;
+}
+
+@keyframes compass-fin-drift {
+  from {
+    transform: rotate(-6deg) scaleY(0.86);
+  }
+  to {
+    transform: rotate(7deg) scaleY(1);
+  }
+}
+
+@keyframes compass-scale-shimmer {
+  0% {
+    stroke-dashoffset: 34;
+    opacity: 0;
+  }
+  26% {
+    opacity: 0.92;
+  }
+  58%,
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+
+@keyframes compass-tail-swim {
+  from {
+    transform: rotate(-7deg) scaleY(0.83);
+  }
+  to {
+    transform: rotate(8deg) scaleY(1);
+  }
+}
+
+.dashboard-compass-track,
 .dashboard-compass-segment {
-  cursor: pointer;
-  pointer-events: visibleStroke;
+  fill: none;
+  stroke-width: 26.5;
+}
+
+.dashboard-compass-track {
+  pointer-events: stroke;
+  opacity: 0.6;
   transition:
     opacity 180ms ease,
     filter 180ms ease;
 }
 
-.dashboard-compass-segment.is-muted {
-  opacity: 0.32;
+[data-compass-ring="member"] .dashboard-compass-track {
+  opacity: 0.85;
 }
 
-.dashboard-compass-segment:hover,
-.dashboard-compass-segment.is-selected {
+[data-compass-ring="category"] .dashboard-compass-track {
+  opacity: 0.46;
+}
+
+[data-compass-ring]:focus {
+  outline: none;
+}
+
+[data-compass-ring][aria-expanded="true"] .dashboard-compass-track {
+  opacity: 0.9;
+}
+
+[data-compass-ring][data-preview="true"] .dashboard-compass-track {
   opacity: 1;
-  filter: drop-shadow(0 0 5px #778de28c);
+  filter: brightness(1.09) saturate(1.12);
+}
+
+[data-compass-ring]:focus-visible .dashboard-compass-track {
+  filter: drop-shadow(0 0 3px #4f46b5);
+}
+
+.dashboard-compass-segment {
+  stroke: transparent;
+  cursor: pointer;
+  pointer-events: stroke;
 }
 
 .dashboard-compass-stage > .dashboard-orbit-core {
@@ -1142,9 +1270,10 @@
 }
 
 .dashboard-compass-stage > .dashboard-orbit-core strong {
-  font-size: clamp(14px, 7cqi, 28px);
+  font-size: clamp(10px, 6.5cqi, 28px);
 }
 
+.dashboard-compass-stage > .dashboard-orbit-core span,
 .dashboard-compass-stage > .dashboard-orbit-core small {
   max-width: 88%;
   overflow: hidden;
@@ -1152,41 +1281,77 @@
   white-space: nowrap;
 }
 
-.dashboard-compass-tabs,
+.dashboard-compass-leaders,
 .dashboard-compass-options {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
-.dashboard-compass-tabs button,
+.dashboard-compass-leader {
+  fill: none;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.85;
+}
+
+.dashboard-compass-leader.is-selected {
+  stroke: #223b68;
+  stroke-width: 2;
+  opacity: 1;
+}
+
 .dashboard-compass-options button {
+  position: absolute;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  max-width: 100%;
-  padding: 4px 10px;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 6px;
   border: 1px solid #d9e1f2;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #ffffffdf;
   color: #35456a;
-  font-size: 12px;
+  font-size: 11px;
+  pointer-events: auto;
   cursor: pointer;
 }
 
-.dashboard-compass-tabs button[aria-pressed="true"],
-.dashboard-compass-options button[aria-pressed="true"] {
+.glass-shell .dashboard-compass-options button:hover {
   border-color: #8e8beb;
   background: #ecedff;
   color: #38358e;
 }
 
+.glass-shell .dashboard-compass-options button[aria-pressed="true"] {
+  border-color: #223b68;
+  background: #223b68;
+  color: #fff;
+}
+
+.dashboard-compass-options
+  button[aria-pressed="true"]
+  .dashboard-compass-swatch {
+  outline: 1px solid #ffffffa8;
+}
+
+.dashboard-compass-options button:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .dashboard-compass-options button span:nth-child(2) {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-compass-options strong {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .dashboard-compass-swatch {
@@ -1195,19 +1360,159 @@
   border-radius: 50%;
 }
 
-.dashboard-compass-total {
-  color: #536786;
+.dashboard-compass[data-compact="true"] .dashboard-compass-options button {
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  min-height: 44px;
+  padding: 3px 4px;
 }
 
-@media (max-width: 620px) {
-  .dashboard-compass-tabs button,
-  .dashboard-compass-options button {
-    min-height: 44px;
+.dashboard-compass[data-compact="true"] .dashboard-compass-options strong {
+  margin-inline-start: 0;
+}
+
+.dashboard-compass[data-compact="true"] .dashboard-compass-swatch {
+  display: none;
+}
+
+.dashboard-compass[data-compact="true"] .dashboard-orbit-core strong {
+  margin-block: 4px;
+  color: #223b68;
+  font-size: clamp(
+    7px,
+    min(8.5cqi, calc(52cqi / var(--compass-amount-em))),
+    19px
+  );
+}
+
+.dashboard-compass[data-compact="true"] .dashboard-orbit-core span,
+.dashboard-compass[data-compact="true"] .dashboard-orbit-core small {
+  font-size: clamp(8px, 4.6cqi, 11px);
+}
+
+.glass-shell .dashboard .dashboard-cockpit {
+  min-height: 0;
+  padding-block: clamp(18px, 2.4vw, 32px);
+}
+
+.dashboard-cockpit .dashboard-structure {
+  margin-top: 12px;
+}
+
+.dashboard-cockpit .dashboard-cockpit-signal {
+  margin-top: 12px;
+}
+
+.dashboard-hero-side a {
+  display: block;
+  width: fit-content;
+  color: #4358a8;
+  font-size: 12px;
+}
+
+.dashboard-maturity {
+  scroll-margin-top: 88px;
+}
+
+.dashboard-maturity-details summary,
+.dashboard-members summary {
+  cursor: pointer;
+  color: #34445f;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 8px 0;
+}
+
+.dashboard-maturity-table .is-nearest {
+  background: #fff4e5;
+}
+
+.dashboard-maturity-table .is-nearest small {
+  margin-inline-start: 6px;
+  color: #805123;
+}
+
+.dashboard .dashboard-chart-card .chart {
+  height: 235px;
+}
+
+@media (min-width: 761px) {
+  .dashboard .dashboard-maturity-content {
+    grid-template-columns: minmax(0, 1.4fr) minmax(230px, 1fr);
+    gap: 18px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1200px) {
+  .glass-shell .dashboard .dashboard-cockpit {
+    grid-template-columns: minmax(0, 1fr) minmax(130px, 0.46fr);
+  }
+  .dashboard-cockpit .dashboard-hero-main {
+    grid-column: 1;
+  }
+  .dashboard-cockpit .dashboard-compass {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .glass-shell .dashboard-cockpit .dashboard-hero-side {
+    grid-row: 1 / 3;
+  }
+}
+
+@media (max-width: 760px) {
+  .glass-shell .dashboard .page-title {
+    gap: 8px;
+  }
+  .dashboard-cockpit .dashboard-compass {
+    grid-row: 1;
+  }
+  .glass-shell .dashboard-cockpit .dashboard-hero-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .glass-shell .dashboard-cockpit .dashboard-hero-side > div {
+    min-height: 0;
+    padding-block: 9px;
+  }
+  .glass-shell .dashboard-cockpit .dashboard-hero-side > div:last-child {
+    grid-column: 1 / -1;
+  }
+  .dashboard-cockpit .dashboard-structure {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-cockpit .dashboard-structure > div {
+    padding: 8px 10px;
+  }
+  .dashboard .dashboard-maturity {
+    padding: 16px;
+  }
+  .dashboard .dashboard-maturity-content {
+    gap: 8px;
+  }
+  .dashboard .dashboard-maturity-chart .chart {
+    height: 190px;
+  }
+  .dashboard .dashboard-maturity-badge {
+    padding: 5px 7px;
+  }
+}
+
+@media (max-width: 360px) {
+  .glass-shell .dashboard .dashboard-cockpit {
+    padding-inline: 16px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dashboard-compass-segment {
+  .dashboard-compass-ticks,
+  .dashboard-compass-stage .dashboard-orbit-spark,
+  .dashboard-compass-fish-tail,
+  .dashboard-compass-fish-fin,
+  .dashboard-compass-fish-sheen {
+    animation: none;
+  }
+  .dashboard-compass-track {
     transition: none;
   }
 }

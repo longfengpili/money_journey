@@ -1,7 +1,49 @@
 import { useEffect, useRef } from "react";
-import ChartJS from "chart.js/auto";
+import ChartJS, { BarElement } from "chart.js/auto";
+import type { Plugin } from "chart.js/auto";
 import { money } from "../lib/money";
 import { chartMarkReveal } from "./chartMarkReveal";
+
+const compactAmount = new Intl.NumberFormat("zh-CN", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+const percent = new Intl.NumberFormat("zh-CN", {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+
+export function amountTick(value: string | number) {
+  return compactAmount.format(Number(value));
+}
+
+export function barEndLabels(labels: string[]): Plugin {
+  return {
+    id: "bar-end-labels",
+    afterDatasetsDraw(chart) {
+      const datasets = chart.getSortedVisibleDatasetMetas();
+      const { ctx, chartArea } = chart;
+      ctx.save();
+      ctx.fillStyle = "#34445f";
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      labels.forEach((label, index) => {
+        const bars = datasets
+          .map((dataset) => dataset.data[index])
+          .filter((bar): bar is BarElement => bar instanceof BarElement);
+        const last = bars.at(-1);
+        if (last && Number.isFinite(last.y))
+          ctx.fillText(
+            label,
+            Math.min(chartArea.right, Math.max(...bars.map((bar) => bar.x))) +
+              6,
+            last.y,
+          );
+      });
+      ctx.restore();
+    },
+  };
+}
 
 export default function Chart({
   title,
@@ -9,16 +51,32 @@ export default function Chart({
   values,
   type = "bar",
   aurora = false,
+  colors,
+  shareOf,
+  compactAxis = false,
+  emptyText = "暂无数据",
 }: {
   title: string;
   labels: string[];
   values: (string | number)[];
   type?: "bar" | "horizontalBar" | "doughnut" | "line";
   aurora?: boolean;
+  colors?: string | string[];
+  shareOf?: string;
+  compactAxis?: boolean;
+  emptyText?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!ref.current || !values.length) return;
+    const total = Number(shareOf);
+    const endLabels =
+      shareOf === undefined
+        ? undefined
+        : values.map(
+            (value) =>
+              `¥${amountTick(value)} · ${total ? percent.format(Number(value) / total) : "—"}`,
+          );
     const chart = new ChartJS(ref.current, {
       type: type === "horizontalBar" ? "bar" : type,
       data: {
@@ -32,16 +90,17 @@ export default function Chart({
                 ? aurora
                   ? "#6966e829"
                   : "#3559e018"
-                : aurora
-                  ? ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#e78cb7"]
-                  : [
-                      "#3559e0",
-                      "#12a89d",
-                      "#74a1f8",
-                      "#a68be8",
-                      "#f4b759",
-                      "#ed8da5",
-                    ],
+                : (colors ??
+                  (aurora
+                    ? ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#e78cb7"]
+                    : [
+                        "#3559e0",
+                        "#12a89d",
+                        "#74a1f8",
+                        "#a68be8",
+                        "#f4b759",
+                        "#ed8da5",
+                      ])),
             borderColor:
               type === "line"
                 ? aurora
@@ -58,11 +117,14 @@ export default function Chart({
           },
         ],
       },
-      plugins: [chartMarkReveal],
+      plugins: endLabels
+        ? [chartMarkReveal, barEndLabels(endLabels)]
+        : [chartMarkReveal],
       options: {
         responsive: true,
         maintainAspectRatio: false,
         indexAxis: type === "horizontalBar" ? "y" : "x",
+        ...(endLabels ? { layout: { padding: { right: 92 } } } : {}),
         animation: window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? false
           : { duration: 250 },
@@ -86,7 +148,16 @@ export default function Chart({
                 [type === "horizontalBar" ? "x" : "y"]: {
                   beginAtZero: true,
                   grid: { color: aurora ? "#dbe4f2" : "#edf0f6" },
-                  ticks: { color: aurora ? "#64718f" : "#667085" },
+                  ticks: {
+                    color: aurora ? "#64718f" : "#667085",
+                    ...(compactAxis || endLabels
+                      ? {
+                          callback: amountTick,
+                          maxTicksLimit: 6,
+                          maxRotation: 0,
+                        }
+                      : {}),
+                  },
                 },
                 [type === "horizontalBar" ? "y" : "x"]: {
                   grid: { display: false },
@@ -108,13 +179,22 @@ export default function Chart({
       cancelAnimationFrame(resizeFrame);
       chart.destroy();
     };
-  }, [type, title, aurora, JSON.stringify(labels), JSON.stringify(values)]);
+  }, [
+    type,
+    title,
+    aurora,
+    compactAxis,
+    shareOf,
+    JSON.stringify(colors),
+    JSON.stringify(labels),
+    JSON.stringify(values),
+  ]);
   return (
     <div className={values.length ? "chart" : "chart chart-empty"}>
       {values.length ? (
         <canvas ref={ref} role="img" aria-label={title} />
       ) : (
-        <div className="empty">暂无数据</div>
+        <div className="empty">{emptyText}</div>
       )}
     </div>
   );

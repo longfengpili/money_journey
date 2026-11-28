@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import ChartJS from "chart.js/auto";
 import { money } from "../lib/money";
 import { chartMarkReveal } from "./chartMarkReveal";
+import { amountTick, barEndLabels } from "./Chart";
 
 const colors = [
   "#3559e0",
@@ -16,10 +17,12 @@ export default function StackedChart({
   labels,
   series,
   aurora = false,
+  totals,
 }: {
   labels: string[];
-  series: { label: string; values: (string | number)[] }[];
+  series: { label: string; values: (string | number)[]; color?: string }[];
   aurora?: boolean;
+  totals?: string[];
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -31,19 +34,29 @@ export default function StackedChart({
         datasets: series.map((group, index) => ({
           label: group.label,
           data: group.values.map(Number),
-          backgroundColor: aurora
-            ? ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#e78cb7"][index % 5]
-            : colors[index % colors.length],
+          backgroundColor:
+            group.color ??
+            (aurora
+              ? ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#e78cb7"][
+                  index % 5
+                ]
+              : colors[index % colors.length]),
           borderRadius: 4,
           borderSkipped: false,
           maxBarThickness: 32,
         })),
       },
-      plugins: [chartMarkReveal],
+      plugins: totals
+        ? [
+            chartMarkReveal,
+            barEndLabels(totals.map((value) => `¥${amountTick(value)}`)),
+          ]
+        : [chartMarkReveal],
       options: {
         responsive: true,
         maintainAspectRatio: false,
         indexAxis: "y",
+        ...(totals ? { layout: { padding: { right: 70 } } } : {}),
         animation: window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? false
           : { duration: 250 },
@@ -52,7 +65,12 @@ export default function StackedChart({
             stacked: true,
             beginAtZero: true,
             grid: { color: aurora ? "#dbe4f2" : "#edf0f6" },
-            ticks: { color: aurora ? "#64718f" : "#667085" },
+            ticks: {
+              color: aurora ? "#64718f" : "#667085",
+              callback: amountTick,
+              maxTicksLimit: 6,
+              maxRotation: 0,
+            },
           },
           y: {
             stacked: true,
@@ -63,6 +81,7 @@ export default function StackedChart({
         plugins: {
           legend: {
             position: "bottom",
+            ...(totals ? { onClick: () => {} } : {}),
             labels: { boxWidth: 10, color: aurora ? "#566686" : "#667085" },
           },
           tooltip: {
@@ -85,7 +104,12 @@ export default function StackedChart({
       cancelAnimationFrame(resizeFrame);
       chart.destroy();
     };
-  }, [aurora, JSON.stringify(labels), JSON.stringify(series)]);
+  }, [
+    aurora,
+    JSON.stringify(labels),
+    JSON.stringify(series),
+    JSON.stringify(totals),
+  ]);
   return (
     <div className={labels.length ? "chart" : "chart chart-empty"}>
       {labels.length ? (

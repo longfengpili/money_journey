@@ -34,7 +34,7 @@ test("游客总览、图表与手机导航可用", async ({ page }) => {
   await expect(page.locator(".app-layout.glass-shell")).toBeVisible();
   await expect(page.getByRole("heading", { name: "资金罗盘" })).toBeVisible();
   await expect(page.locator(".dashboard-hero-side")).toContainText(
-    "未来半年到期",
+    "最近到期月",
   );
   await expect(page.getByLabel("筛选状态")).toHaveValue("ACTIVE");
   const navigation = page.getByRole("navigation", { name: "主要导航" });
@@ -42,8 +42,8 @@ test("游客总览、图表与手机导航可用", async ({ page }) => {
     "资金计算器",
     "资金总览",
   ]);
-  await expect(page.getByRole("region", { name: "登录提示" })).toContainText(
-    "当前展示演示数据",
+  await expect(page.locator(".dashboard .page-title")).toContainText(
+    "演示数据",
   );
   await expect(
     page.getByRole("link", { name: "登录查看真实资产" }),
@@ -59,7 +59,7 @@ test("游客总览、图表与手机导航可用", async ({ page }) => {
   await expect(page.getByText("¥1,280,000.00", { exact: true })).toBeVisible();
   const halo = page.getByRole("region", { name: "资金光环" });
   await expect(halo.getByText("¥1,280,000.00", { exact: true })).toBeVisible();
-  await expect(halo.getByText("分类占比合计 100%")).toBeVisible();
+  await expect(halo.getByRole("group", { name: "类别选项" })).toBeVisible();
   await expect(page.getByRole("img", { name: "银行资金分布" })).toBeVisible();
   await expect(page.getByRole("img", { name: "成员资产结构" })).toBeVisible();
   await page.locator(".dashboard-charts").scrollIntoViewIfNeeded();
@@ -77,6 +77,11 @@ test("游客总览、图表与手机导航可用", async ({ page }) => {
   await expect(
     page.getByRole("table", { name: "未来半年到期明细" }),
   ).toBeVisible();
+  const maturityTop = (await page.locator("#dashboard-maturity").boundingBox())!
+    .y;
+  expect(maturityTop).toBeLessThan(
+    (await page.locator(".dashboard-charts").boundingBox())!.y,
+  );
   await expect(
     page.getByRole("heading", { name: "资金快照历史趋势" }),
   ).toHaveCount(0);
@@ -85,6 +90,10 @@ test("游客总览、图表与手机导航可用", async ({ page }) => {
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".dashboard-maturity-details")).not.toHaveAttribute(
+    "open",
+    "",
+  );
   await page.locator(".dashboard-maturity").scrollIntoViewIfNeeded();
   await expect(page.locator(".dashboard-maturity")).toHaveClass(/is-visible/);
   await expect
@@ -133,16 +142,188 @@ test("资金光环分类可筛选并恢复全量资产", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/app/");
   const halo = page.getByRole("region", { name: "资金光环" });
+  const core = halo.locator(".dashboard-orbit-core");
   const savings = halo.getByRole("button", { name: /聚焦储蓄存款/ });
   await savings.click();
   await expect(page).toHaveURL(/category=SAVINGS/);
   await expect(savings).toHaveAttribute("aria-pressed", "true");
+  await expect(core.getByText("储蓄存款总额", { exact: true })).toBeVisible();
+  await expect(
+    core.getByText("占家庭资产 53.13%", { exact: true }),
+  ).toBeVisible();
   await expect(halo.getByText("¥680,000.00", { exact: true })).toBeVisible();
-  await expect(halo.getByText("分类占比合计 100%")).toBeVisible();
+  await expect(page.locator(".dashboard .page-title")).toContainText(
+    "演示数据 · 储蓄存款",
+  );
+  await expect(page.locator(".dashboard-structure")).not.toContainText(
+    "¥600,000.00",
+  );
+  await expect(page.getByRole("button", { name: "清除筛选" })).toBeVisible();
+  await expect(page.getByText("当前演示筛选下无可用到期数据")).toBeVisible();
+  await expect(halo.getByRole("group", { name: "类别选项" })).toBeVisible();
   await expect(halo.getByRole("button", { name: /聚焦基金/ })).toBeVisible();
   await savings.click();
   await expect(page).not.toHaveURL(/category=/);
+  await expect(core.getByText("家庭资产总额", { exact: true })).toBeVisible();
   await expect(halo.getByText("¥1,280,000.00", { exact: true })).toBeVisible();
+  await savings.click();
+  await page.getByRole("button", { name: "清除筛选" }).click();
+  await expect(page).not.toHaveURL(/category=/);
+  await expect(core.getByText("¥1,280,000.00", { exact: true })).toBeVisible();
+});
+
+test("罗盘三圈连续，小金鱼沿外圈游动，默认显示类别虚线标签", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/app/");
+  const dial = page.locator(".dashboard-compass-stage");
+  const labels = page.getByRole("group", { name: "类别选项" });
+  const rotor = dial.locator(".dashboard-orbit-spark");
+  await expect(rotor).toHaveCSS("animation-name", "cockpit-turn");
+  await expect(rotor).toHaveCSS("animation-duration", "14s");
+  const fish = rotor.locator(".dashboard-compass-goldfish");
+  const fin = fish.locator(".dashboard-compass-fish-fin");
+  const sheen = fish.locator(".dashboard-compass-fish-sheen");
+  await expect(fin).toHaveCSS("animation-name", "compass-fin-drift");
+  await expect(sheen).toHaveCSS("animation-name", "compass-scale-shimmer");
+  const bubbles = rotor.locator(".dashboard-compass-fish-bubble");
+  await expect(bubbles).toHaveCount(0);
+  const fishScale = await fish.evaluate((element: SVGGElement) => {
+    const matrix = element.getScreenCTM()!;
+    return (
+      (Math.hypot(matrix.a, matrix.b) * 360) /
+      element.ownerSVGElement!.getBoundingClientRect().width
+    );
+  });
+  expect(fishScale).toBeGreaterThan(1.15);
+  await expect(fish).toBeVisible();
+  await expect(fish.locator(".dashboard-compass-fish-tail")).toHaveCSS(
+    "animation-name",
+    "compass-tail-swim",
+  );
+  await expect(dial.locator(".dashboard-compass-segment").first()).toHaveCSS(
+    "stroke",
+    "rgba(0, 0, 0, 0)",
+  );
+  await expect(page.locator(".dashboard-compass-leader")).toHaveCount(4);
+  await expect(page.locator("line.dashboard-compass-leader")).toHaveCount(4);
+  await expect(page.getByRole("group", { name: "罗盘维度" })).toHaveCount(0);
+  const desktopWidth = (await dial.boundingBox())!.width;
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect
+    .poll(async () => (await dial.boundingBox())!.width)
+    .toBeLessThan(desktopWidth);
+  const dialBox = (await dial.boundingBox())!;
+  const balanceFit = await dial
+    .locator(".dashboard-orbit-core strong")
+    .evaluate((balance) => {
+      const text = document.createRange();
+      text.selectNodeContents(balance);
+      return {
+        font: parseFloat(getComputedStyle(balance).fontSize),
+        fits:
+          text.getBoundingClientRect().width <=
+          balance.parentElement!.clientWidth,
+      };
+    });
+  expect(balanceFit.font).toBeGreaterThanOrEqual(12.5);
+  expect(balanceFit.fits).toBe(true);
+  for (const label of await labels.getByRole("button").all()) {
+    const box = (await label.boundingBox())!;
+    expect(
+      box.x + box.width <= dialBox.x || box.x >= dialBox.x + dialBox.width,
+    ).toBeTruthy();
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(rotor).toHaveCSS("animation-name", "none");
+  await expect(fin).toHaveCSS("animation-name", "none");
+  await expect(sheen).toHaveCSS("animation-name", "none");
+  await expect(fish.locator(".dashboard-compass-fish-tail")).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+});
+
+async function firstCompassSector(
+  page: import("@playwright/test").Page,
+  ring: string,
+  radius: number,
+) {
+  const dial = page.locator(".dashboard-compass-stage svg");
+  await dial.scrollIntoViewIfNeeded();
+  const box = (await dial.boundingBox())!;
+  const segments = await dial
+    .locator(`[data-compass-ring="${ring}"] .dashboard-compass-segment`)
+    .count();
+  const angle = Math.PI * (1 / segments - 0.5);
+  return {
+    x: box.x + ((180 + radius * Math.cos(angle)) / 360) * box.width,
+    y: box.y + ((180 + radius * Math.sin(angle)) / 360) * box.height,
+  };
+}
+
+test("悬停预览罗盘圈层，点击后常驻，取消筛选后保留该圈标签", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/app/");
+  const halo = page.getByRole("region", { name: "资金光环" });
+  const showRing = async (name: string, ring: string, radius: number) => {
+    const { x, y } = await firstCompassSector(page, ring, radius);
+    await page.mouse.move(x, y);
+    await expect(
+      halo.getByRole("group", { name: `${name}选项` }),
+    ).toBeVisible();
+  };
+  await expect(halo.getByRole("group", { name: "类别选项" })).toBeVisible();
+  await showRing("银行", "bank", 136);
+  await expect(halo.locator('[data-compass-ring="bank"]')).toHaveAttribute(
+    "data-preview",
+    "true",
+  );
+  await expect(halo.locator(".dashboard-orbit-core strong")).toHaveText(
+    "¥1,280,000.00",
+  );
+  await page.mouse.move(0, 0);
+  await expect(halo.getByRole("group", { name: "类别选项" })).toBeVisible();
+  await showRing("银行", "bank", 136);
+  const bank = halo.getByRole("button", { name: /聚焦工商银行/ });
+  await bank.hover();
+  await bank.click();
+  await expect(page).toHaveURL(/bank=/);
+  await expect(bank).toHaveCSS("background-color", "rgb(34, 59, 104)");
+  await expect(halo.locator(".dashboard-compass-leader.is-selected")).toHaveCSS(
+    "stroke-width",
+    "2px",
+  );
+  await showRing("成员", "member", 163);
+  await expect(halo.locator(".dashboard-orbit-core strong")).toHaveText(
+    "¥420,000.00",
+  );
+  await page.mouse.move(0, 0);
+  await expect(bank).toBeVisible();
+  await bank.click();
+  await expect(page).not.toHaveURL(/bank=/);
+  await page.mouse.move(0, 0);
+  await expect(bank).toBeVisible();
+});
+
+test.describe("触屏罗盘", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 700 } });
+
+  test("轻点扇区筛选并显示该圈标签，再点取消并保留标签", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/app/");
+    const { x, y } = await firstCompassSector(page, "bank", 136);
+    await page.touchscreen.tap(x, y);
+    await expect(page).toHaveURL(/bank=/);
+    await expect(page.getByRole("group", { name: "银行选项" })).toBeVisible();
+    await page.touchscreen.tap(x, y);
+    await expect(page).not.toHaveURL(/bank=/);
+    await expect(page.getByRole("group", { name: "银行选项" })).toBeVisible();
+  });
 });
 
 test("三圈罗盘按成员、银行和类别单独筛选", async ({ page }) => {
@@ -151,7 +332,22 @@ test("三圈罗盘按成员、银行和类别单独筛选", async ({ page }) => 
   const halo = page.getByRole("region", { name: "资金光环" });
   const total = halo.locator(".dashboard-orbit-core strong");
   await expect(halo.locator("[data-compass-ring]")).toHaveCount(3);
-  await halo.getByRole("button", { name: "成员", exact: true }).click();
+  for (const ring of await halo.locator("[data-compass-ring]").all()) {
+    const lengths = await ring
+      .locator(".dashboard-compass-segment")
+      .evaluateAll((segments) =>
+        segments.map((segment) => segment.getAttribute("stroke-dasharray")),
+      );
+    expect(lengths.length).toBeGreaterThan(1);
+    expect(new Set(lengths).size).toBe(1);
+  }
+  await expect(
+    halo.getByRole("button", { name: "聚焦储蓄存款，占比53%" }),
+  ).toBeVisible();
+  await expect(
+    halo.getByRole("button", { name: "聚焦基金，占比8%" }),
+  ).toBeVisible();
+  await halo.getByRole("button", { name: "显示成员标签" }).press("Enter");
   await halo.getByRole("button", { name: /聚焦张三/ }).click();
   await expect(total).toHaveText("¥580,000.00");
   await page.getByText("筛选资产视图", { exact: true }).click();
@@ -160,14 +356,14 @@ test("三圈罗盘按成员、银行和类别单独筛选", async ({ page }) => 
   await ownerFilter.selectOption("");
   await expect(total).toHaveText("¥1,280,000.00");
   await halo.getByRole("button", { name: /聚焦张三/ }).click();
-  await halo.getByRole("button", { name: "银行", exact: true }).click();
+  await halo.getByRole("button", { name: "显示银行标签" }).press("Enter");
   const bank = halo.getByRole("button", { name: /聚焦工商银行/ });
   await bank.click();
   await expect(total).toHaveText("¥420,000.00");
   await expect(page).not.toHaveURL(/legacy_owner=/);
   await bank.click();
   await expect(total).toHaveText("¥1,280,000.00");
-  await halo.getByRole("button", { name: "类别", exact: true }).click();
+  await halo.getByRole("button", { name: "显示类别标签" }).press("Enter");
   await halo.getByRole("button", { name: /聚焦基金/ }).click();
   await expect(total).toHaveText("¥100,000.00");
 });
@@ -209,15 +405,9 @@ test("罗盘中心金额随光点飞行变化", async ({ page }) => {
   await expect(total).toHaveText("¥1,280,000.00");
 });
 
-test("点击外圈扇区，光线从成员圈飞向罗盘中心", async ({ page }) => {
+test("点击外圈扇区，光线从成员圈出发，返回时取消动效", async ({ page }) => {
   await page.goto("/app/");
-  const dial = page.locator(".dashboard-compass-stage svg");
-  await dial.scrollIntoViewIfNeeded();
-  const box = (await dial.boundingBox())!;
-  // 张三占 580000 / 1280000，选取外圈该段中点，验证真实扇区可点。
-  const angle = Math.PI * (580000 / 1280000 - 0.5);
-  const x = box.x + ((180 + 163 * Math.cos(angle)) / 360) * box.width;
-  const y = box.y + ((180 + 163 * Math.sin(angle)) / 360) * box.height;
+  const { x, y } = await firstCompassSector(page, "member", 163);
   await page.mouse.click(x, y);
   const beam = page.locator(".dashboard-inbound-beam .dashboard-beam-path");
   const miss = await beam.evaluate(
@@ -229,21 +419,25 @@ test("点击外圈扇区，光线从成员圈飞向罗盘中心", async ({ page 
     { x, y },
   );
   expect(miss).toBeLessThan(3);
+  await expect(page.locator('[data-compass-ring="member"]')).toHaveCSS(
+    "outline-style",
+    "none",
+  );
   await expect(page).toHaveURL(/legacy_owner=zhangsan/);
   await expect(page.locator(".dashboard-orbit-core strong")).toHaveText(
     "¥580,000.00",
   );
   await page.goBack();
   await expect(
-    page.locator(".dashboard-filter-coin, .dashboard-beam"),
+    page.locator(
+      ".dashboard-filter-coin, .dashboard-beam, .dashboard-fish-flight",
+    ),
   ).toHaveCount(0);
   await expect(page.locator(".dashboard-orbit-core strong")).toHaveText(
     "¥1,280,000.00",
   );
   await page.goForward();
-  await expect(
-    page.getByRole("button", { name: "成员", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "成员选项" })).toBeVisible();
 });
 
 test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
@@ -253,30 +447,115 @@ test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
     .getByRole("region", { name: "资金光环" })
     .getByRole("button", { name: /聚焦储蓄存款/ });
   const coin = page.locator(".dashboard-filter-coin");
+  await savings.scrollIntoViewIfNeeded();
+  const source = (await savings.boundingBox())!;
   await savings.click();
   const incomingBeam = page.locator(".dashboard-inbound-beam");
   await expect(incomingBeam).toBeVisible();
   await expect(coin).toHaveCount(0);
-  const beamMiss = await page.evaluate(() => {
+  const beamMiss = await page.evaluate((label) => {
     const path = document.querySelector<SVGPathElement>(
       ".dashboard-inbound-beam .dashboard-beam-path",
     )!;
-    const point = document.querySelector<HTMLElement>(".dashboard-orbit-core")!;
+    const fish = document.querySelector(".dashboard-compass-goldfish")!;
+    const start = path.getPointAtLength(0);
     const end = path.getPointAtLength(path.getTotalLength());
-    const target = point.getBoundingClientRect();
+    const target = fish.getBoundingClientRect();
     return {
       curve: path.getAttribute("d"),
+      sourceDistance: Math.hypot(
+        start.x - label.x - label.width / 2,
+        start.y - label.y - label.height / 2,
+      ),
       distance: Math.hypot(
         end.x - target.left - target.width / 2,
         end.y - target.top - target.height / 2,
       ),
     };
-  });
+  }, source);
   expect(beamMiss.curve).toContain(" C ");
-  expect(beamMiss.distance).toBeLessThan(3);
+  expect(beamMiss.sourceDistance).toBeLessThan(3);
+  expect(beamMiss.distance).toBeLessThan(8);
   await page.screenshot({
     path: test.info().outputPath("capture-arc-desktop.png"),
   });
+  await expect(
+    page.locator('.dashboard-fish-flight[data-phase="swim"]'),
+  ).toBeVisible();
+  const gestures = await page
+    .locator(".dashboard-fish-flight")
+    .evaluate((element) => {
+      const timing = (selector: string) =>
+        element
+          .querySelector(selector)
+          ?.getAnimations()[0]
+          ?.effect?.getTiming();
+      return {
+        swim: element.getAnimations()[0]?.effect?.getTiming().duration,
+        hit: timing(".dashboard-compass-goldfish")?.duration,
+        tail: timing(".dashboard-compass-fish-tail")?.iterations,
+        delay: timing(".dashboard-compass-fish-tail")?.delay,
+      };
+    });
+  expect(gestures).toEqual({ swim: 1100, hit: 170, tail: 1, delay: 780 });
+  await expect(coin).toHaveCount(0);
+  const landingHandle = await page.waitForFunction(() => {
+    const sprite = document.querySelector<SVGSVGElement>(
+      '.dashboard-fish-flight[data-phase="leap"]',
+    );
+    const effect = sprite?.getAnimations().at(-1)?.effect;
+    if (!sprite || !(effect instanceof KeyframeEffect)) return null;
+    const tailEffect = sprite
+      .querySelector(".dashboard-compass-fish-tail")
+      ?.getAnimations()
+      .at(-1)?.effect;
+    const core = document
+      .querySelector(".dashboard-orbit-core")!
+      .getBoundingClientRect();
+    const frames = effect.getKeyframes();
+    const point = (frame: ComputedKeyframe) => {
+      const transform = new DOMMatrix(String(frame.transform));
+      return {
+        x:
+          parseFloat(sprite.style.left) +
+          parseFloat(sprite.style.width) / 2 +
+          transform.m41,
+        y:
+          parseFloat(sprite.style.top) +
+          parseFloat(sprite.style.height) / 2 +
+          transform.m42,
+      };
+    };
+    const start = point(frames[0]);
+    const end = point(frames.at(-1)!);
+    return {
+      duration: effect.getTiming().duration,
+      headY: new DOMMatrix(String(frames[0].transform)).m12,
+      bottomMiss: Math.hypot(
+        start.x - core.left - core.width / 2,
+        start.y - core.bottom,
+      ),
+      centerMiss: Math.hypot(
+        end.x - core.left - core.width / 2,
+        end.y - core.top - core.height / 2,
+      ),
+      tailSpread:
+        tailEffect instanceof KeyframeEffect
+          ? Math.max(
+              ...tailEffect
+                .getKeyframes()
+                .map((frame) => new DOMMatrix(String(frame.transform)).m22),
+            )
+          : 0,
+    };
+  });
+  const landing = await landingHandle.jsonValue();
+  if (!landing) throw new Error("未捕获到鱼跃关键帧");
+  expect(landing.duration).toBe(720);
+  expect(landing.headY).toBeLessThan(-0.99);
+  expect(landing.bottomMiss).toBeLessThan(3);
+  expect(landing.centerMiss).toBeLessThan(3);
+  expect(landing.tailSpread).toBeGreaterThan(1.4);
   await expect(coin).toContainText("储蓄存款");
   await expect(coin).toContainText("53%");
   await expect(coin).toHaveClass(/is-morphing/);
@@ -361,7 +640,7 @@ test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
     page.locator(
       ".dashboard .chart[data-chart-revealed], .dashboard-maturity-table[data-chart-revealed]",
     ),
-  ).toHaveCount(5);
+  ).toHaveCount(4);
   await expect(coin).toHaveCount(0);
   await savings.click();
   await expect(coin).toContainText("全部资产");
@@ -523,7 +802,7 @@ test("窄屏只在首次下滑后向当前屏幕的图表发射弧线", async ({
   expect(hits[0]).toBe("1");
   expect(hits.at(-1)).toBeNull();
   expect(hits.every((hit) => hit === "1" || hit === null)).toBe(true);
-  const maturity = page.locator(".dashboard-maturity-table");
+  const maturity = page.locator(".dashboard-maturity");
   await maturity.scrollIntoViewIfNeeded();
   await expect(maturity).toBeVisible();
   await expect(page.locator(".dashboard-gold-ray")).toHaveCount(0);
@@ -690,6 +969,31 @@ test("减少动态效果时直接筛选且不生成光效", async ({ page }) => 
       ".dashboard-beam, .dashboard-impact-ripple, .dashboard-panel-outline, .dashboard-filter-coin",
     ),
   ).toHaveCount(0);
+});
+
+test("金鱼离圈后开启减少动效会回到外圈并保留筛选", async ({ page }) => {
+  await page.goto("/app/");
+  await page.getByRole("button", { name: /聚焦储蓄存款/ }).click();
+  await expect(
+    page.locator('.dashboard-fish-flight[data-phase="swim"]'),
+  ).toBeVisible();
+  await expect(page.locator(".dashboard-orbit-spark")).toHaveClass(/is-caught/);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(
+    page.locator(
+      ".dashboard-fish-flight, .dashboard-beam, .dashboard-filter-coin",
+    ),
+  ).toHaveCount(0);
+  await expect(
+    page.locator(".dashboard-compass-stage .dashboard-compass-goldfish"),
+  ).toBeVisible();
+  await expect(page.locator(".dashboard-orbit-core strong")).toHaveText(
+    "¥680,000.00",
+  );
+  await expect(page.locator(".dashboard-charts")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
 });
 
 test("图表传导中开启减少动态效果后不再平滑回顶", async ({ page }) => {
@@ -1035,6 +1339,7 @@ test("成员特殊名称只作为文字展示", async ({ page }) => {
     await route.fulfill({ response, json: payload });
   });
   await page.goto("/app/");
+  await page.locator(".dashboard-members summary").click();
   await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
   expect(dialogs).toBe(0);
 });
