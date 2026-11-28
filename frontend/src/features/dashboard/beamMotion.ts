@@ -211,7 +211,7 @@ export function createBeamMotion() {
       });
       layer.append(defs, path, head);
       let landing: Promise<void> | undefined;
-      // 图表传导保留更长尾迹；光头速度与命中反馈时机不变。
+      // 图表拖尾按路径长度保留85%，抵达后整体渐隐，避免减速时尾迹变短。
       const ease = (value: number) =>
         1 - (1 - Math.min(1, Math.max(0, value))) ** 2;
       try {
@@ -221,7 +221,10 @@ export function createBeamMotion() {
           if (path.getAttribute("d") !== d) path.setAttribute("d", d);
           const length = path.getTotalLength();
           const end = ease(elapsed / duration) * length;
-          const start = ease((elapsed - tailDuration) / duration) * length;
+          const start =
+            kind === "chart"
+              ? Math.max(0, end - length * 0.85)
+              : ease((elapsed - tailDuration) / duration) * length;
           const tip = path.getPointAtLength(end);
           const tail = path.getPointAtLength(start);
           path.style.strokeDasharray = `${Math.max(0, end - start)} ${length}`;
@@ -232,14 +235,12 @@ export function createBeamMotion() {
           gradient.setAttribute("y2", String(tip.y));
           head.setAttribute("cx", String(tip.x));
           head.setAttribute("cy", String(tip.y));
-          head.setAttribute(
-            "opacity",
-            String(
-              elapsed <= duration
-                ? 1
-                : Math.max(0, 1 - (elapsed - duration) / tailDuration),
-            ),
-          );
+          const fade =
+            elapsed <= duration
+              ? 1
+              : Math.max(0, 1 - (elapsed - duration) / tailDuration);
+          if (kind === "chart") layer.style.opacity = String(fade);
+          head.setAttribute("opacity", String(kind === "chart" ? 1 : fade));
           if (elapsed >= duration && !landing) {
             landing = impact(target, kind, card);
             // 取消时落点反馈可能早于尾迹Promise被拒绝，立即注册处理。

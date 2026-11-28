@@ -393,6 +393,17 @@ test("弧线抵达后出现涟漪与一次面板描边，结束后不残留", as
     document.querySelector(".dashboard-panel-outline"),
   );
   await expect(page.locator(".dashboard-panel-outline").first()).toBeVisible();
+  const trailRatio = await page
+    .locator(".dashboard-gold-ray .dashboard-beam-path")
+    .first()
+    .evaluate((element) => {
+      const path = element as SVGPathElement;
+      return (
+        parseFloat(getComputedStyle(path).strokeDasharray) /
+        path.getTotalLength()
+      );
+    });
+  expect(trailRatio).toBeGreaterThanOrEqual(0.75);
   const border = page.locator(".dashboard-panel-outline rect").first();
   expect(
     await border.evaluate((rect) =>
