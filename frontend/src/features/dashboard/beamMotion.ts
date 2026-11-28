@@ -169,6 +169,7 @@ export function createBeamMotion() {
       },
     ) {
       const { kind, duration, delay = 0, card } = options;
+      const tailDuration = kind === "chart" ? 320 : 150;
       const layer = add(
         svgElement("svg", {
           class: `dashboard-beam ${kind === "capture" ? "dashboard-inbound-beam" : "dashboard-gold-ray"}`,
@@ -210,17 +211,17 @@ export function createBeamMotion() {
       });
       layer.append(defs, path, head);
       let landing: Promise<void> | undefined;
-      // 光头先到达，随后尾迹在150ms内追上并渐隐；落点反馈即时开始。
+      // 图表传导保留更长尾迹；光头速度与命中反馈时机不变。
       const ease = (value: number) =>
         1 - (1 - Math.min(1, Math.max(0, value))) ** 2;
       try {
-        await run(duration + 150, delay, (elapsed) => {
+        await run(duration + tailDuration, delay, (elapsed) => {
           const to = elementCenter(target);
           const d = curve(from, to, kind);
           if (path.getAttribute("d") !== d) path.setAttribute("d", d);
           const length = path.getTotalLength();
           const end = ease(elapsed / duration) * length;
-          const start = ease((elapsed - 150) / duration) * length;
+          const start = ease((elapsed - tailDuration) / duration) * length;
           const tip = path.getPointAtLength(end);
           const tail = path.getPointAtLength(start);
           path.style.strokeDasharray = `${Math.max(0, end - start)} ${length}`;
@@ -236,7 +237,7 @@ export function createBeamMotion() {
             String(
               elapsed <= duration
                 ? 1
-                : Math.max(0, 1 - (elapsed - duration) / 150),
+                : Math.max(0, 1 - (elapsed - duration) / tailDuration),
             ),
           );
           if (elapsed >= duration && !landing) {
