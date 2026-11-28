@@ -869,7 +869,6 @@ select[aria-invalid="true"] {
   min-width: 0;
   padding: 14px 10px 4px;
   border-radius: 15px;
-  background: linear-gradient(180deg, #f7f9ff, #ffffff);
 }
 .dashboard-maturity-chart .chart {
   height: 260px;
