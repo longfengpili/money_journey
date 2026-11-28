@@ -7,6 +7,7 @@ import { Button, ErrorNotice, Loading, PageTitle } from "../../components/ui";
 import Filters from "../../components/Filters";
 import Chart from "../../components/Chart";
 import StackedChart from "../../components/StackedChart";
+import { createBeamMotion } from "./beamMotion";
 
 const orbitColors = ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#b79eea"];
 
@@ -64,23 +65,11 @@ function flyCoin(
   const offsetX = centerX - start.left - start.width / 2;
   const offsetY = centerY - start.top - start.height / 2;
   const animations = new Set<Animation>();
-  const rays: HTMLElement[] = [];
+  const beams = createBeamMotion();
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let cancelScroll: (() => void) | null = null;
   let progressFrame: number | null = null;
   let stopped = false;
-  const inboundBeam = document.createElement("span");
-  inboundBeam.className = "dashboard-inbound-beam";
-  inboundBeam.setAttribute("aria-hidden", "true");
-  if (point) {
-    const sourceX = sourceBounds.left + sourceBounds.width / 2;
-    const sourceY = sourceBounds.top + sourceBounds.height / 2;
-    const targetX = start.left + start.width / 2;
-    const targetY = start.top + start.height / 2;
-    inboundBeam.style.left = `${sourceX}px`;
-    inboundBeam.style.top = `${sourceY}px`;
-    inboundBeam.style.width = `${Math.hypot(targetX - sourceX, targetY - sourceY)}px`;
-    inboundBeam.style.transform = `rotate(${(Math.atan2(targetY - sourceY, targetX - sourceX) * 180) / Math.PI}deg)`;
-    document.body.append(inboundBeam);
-  }
   const coin = document.createElement("span");
   coin.className = "dashboard-filter-coin";
   coin.setAttribute("aria-hidden", "true");
@@ -142,25 +131,36 @@ function flyCoin(
     stopped = true;
     animations.forEach((animation) => animation.cancel());
     if (progressFrame !== null) window.cancelAnimationFrame(progressFrame);
-    inboundBeam.remove();
+    beams.dispose();
+    if (cancelScroll) {
+      cancelScroll();
+      window.scrollTo({ top: window.scrollY, behavior: "instant" });
+    }
+    window.removeEventListener("resize", finishImmediately);
+    reducedMotion.removeEventListener("change", finishImmediately);
     coin.remove();
-    rays.forEach((ray) => ray.remove());
     point?.classList.remove("is-hit");
     spark?.classList.remove("is-transmuting");
   };
+  const finishImmediately = () => {
+    if (stopped) return;
+    cleanup();
+    onMorphProgress(1);
+    onComplete();
+  };
+  window.addEventListener("resize", finishImmediately);
+  reducedMotion.addEventListener("change", finishImmediately);
   void (async () => {
     try {
       if (point) {
-        await play(
-          inboundBeam,
-          [
-            { clipPath: "inset(0 100% 0 0)", opacity: 0.3 },
-            { clipPath: "inset(0 0 0 0)", opacity: 1, offset: 0.72 },
-            { clipPath: "inset(0 0 0 0)", opacity: 0 },
-          ],
-          520,
+        await beams.travel(
+          {
+            x: sourceBounds.left + sourceBounds.width / 2,
+            y: sourceBounds.top + sourceBounds.height / 2,
+          },
+          point,
+          { kind: "capture", duration: 420 },
         );
-        inboundBeam.remove();
         point.classList.add("is-hit");
       }
       coin.classList.add("is-morphing");
@@ -226,9 +226,11 @@ function flyCoin(
             const finish = () => {
               window.clearTimeout(timeout);
               window.removeEventListener("scrollend", finish);
+              cancelScroll = null;
               resolve();
             };
             const timeout = window.setTimeout(finish, 700);
+            cancelScroll = finish;
             window.addEventListener("scrollend", finish, { once: true });
             window.scrollTo({ top: targetScroll, behavior: "smooth" });
           });
@@ -249,61 +251,19 @@ function flyCoin(
           520,
         ),
       ]);
+      if (stopped) return;
       const chartTargets = getLightTargets();
-      const burst = Array.from(
-        {
-          length: Math.max(
-            18 + Math.floor(Math.random() * 7),
-            chartTargets.length * 4,
-          ),
-        },
-        (_, index) => {
-          const ray = document.createElement("span");
-          ray.className = "dashboard-gold-ray";
-          ray.setAttribute("aria-hidden", "true");
-          ray.style.left = `${centerX}px`;
-          ray.style.top = `${centerY}px`;
-          ray.style.width = `${1 + Math.random() * 1.2}px`;
-          ray.style.height = `${80 + Math.random() * 100}px`;
-          document.body.append(ray);
-          rays.push(ray);
-          const target = (
-            chartTargets[index % chartTargets.length]?.impact ?? charts
-          ).getBoundingClientRect();
-          const endX =
-            target.left + target.width / 2 + (Math.random() - 0.5) * 24;
-          const endY =
-            target.top + target.height / 2 + (Math.random() - 0.5) * 24;
-          const travelX = endX - centerX;
-          const travelY = endY - centerY;
-          const angle = (Math.atan2(travelY, travelX) * 180) / Math.PI - 90;
-          return play(
-            ray,
-            [
-              {
-                transform: `translate(0, 0) rotate(${angle}deg) scaleY(.2)`,
-                opacity: 0,
-              },
-              {
-                transform: `translate(${travelX * 0.12}px, ${travelY * 0.12}px) rotate(${angle}deg) scaleY(1)`,
-                opacity: 1,
-                offset: 0.18,
-              },
-              {
-                transform: `translate(${travelX * 0.6}px, ${travelY * 0.6}px) rotate(${angle}deg) scaleY(.8)`,
-                opacity: 1,
-                offset: 0.65,
-              },
-              {
-                transform: `translate(${travelX}px, ${travelY}px) rotate(${angle}deg) scaleY(.15)`,
-                opacity: 0,
-              },
-            ],
-            760 + Math.random() * 340,
-            Math.random() * 120,
-          );
-        },
-      );
+      const highlighted = new Set<HTMLElement>();
+      const burst = chartTargets.map(({ impact, card }, index) => {
+        const outline = highlighted.has(card) ? undefined : card;
+        highlighted.add(card);
+        return beams.travel({ x: centerX, y: centerY }, impact, {
+          kind: "chart",
+          duration: 650 + Math.min(index, 5) * 25,
+          delay: index * 40,
+          card: outline,
+        });
+      });
       await Promise.all([
         play(
           coin,
@@ -332,6 +292,10 @@ function flyCoin(
       onComplete();
     } catch {
       // 连续点击或离开页面时取消当前动效。
+      if (!stopped) {
+        onMorphProgress(1);
+        onComplete();
+      }
     } finally {
       cleanup();
     }
@@ -384,7 +348,8 @@ export default function Dashboard() {
     heldDataRef.current = null;
     if (state.error) return;
     returnTopTimerRef.current = window.setTimeout(() => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        window.scrollTo({ top: 0, behavior: "smooth" });
       returnTopTimerRef.current = null;
     }, 500);
   }, [transitioning, animationDone, state.loading, state.error]);
@@ -628,6 +593,9 @@ export default function Dashboard() {
                         () => setAnimationDone(true),
                       );
                     } else {
+                      setTransitioning(false);
+                      setAnimationDone(false);
+                      heldDataRef.current = null;
                       setAnimatedTotal(null);
                     }
                     const next = new URLSearchParams(filters);

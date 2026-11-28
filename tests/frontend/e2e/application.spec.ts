@@ -193,29 +193,27 @@ test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
   await expect(incomingBeam).toBeVisible();
   await expect(coin).toHaveCount(0);
   const beamMiss = await page.evaluate(() => {
-    const beam = document.querySelector<HTMLElement>(
-      ".dashboard-inbound-beam",
+    const path = document.querySelector<SVGPathElement>(
+      ".dashboard-inbound-beam .dashboard-beam-path",
     )!;
     const point = document.querySelector<HTMLElement>(
       ".dashboard-orbit-spark-point",
     )!;
-    const angle = Number(
-      /rotate\((-?[\d.]+)deg\)/.exec(beam.style.transform)?.[1],
-    );
-    const length = parseFloat(beam.style.width);
+    const end = path.getPointAtLength(path.getTotalLength());
     const target = point.getBoundingClientRect();
-    return Math.hypot(
-      parseFloat(beam.style.left) +
-        length * Math.cos((angle * Math.PI) / 180) -
-        target.left -
-        target.width / 2,
-      parseFloat(beam.style.top) +
-        length * Math.sin((angle * Math.PI) / 180) -
-        target.top -
-        target.height / 2,
-    );
+    return {
+      curve: path.getAttribute("d"),
+      distance: Math.hypot(
+        end.x - target.left - target.width / 2,
+        end.y - target.top - target.height / 2,
+      ),
+    };
   });
-  expect(beamMiss).toBeLessThan(3);
+  expect(beamMiss.curve).toContain(" C ");
+  expect(beamMiss.distance).toBeLessThan(3);
+  await page.screenshot({
+    path: test.info().outputPath("capture-arc-desktop.png"),
+  });
   await expect(coin).toContainText("储蓄存款");
   await expect(coin).toContainText("53%");
   await expect(coin).toHaveClass(/is-morphing/);
@@ -243,7 +241,9 @@ test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
     );
   });
   expect(compassMiss).toBeLessThan(3);
-  await expect(coin).toHaveClass(/is-descending/);
+  await page.waitForFunction(() =>
+    document.querySelector(".dashboard-filter-coin.is-descending"),
+  );
   const descent = await coin.evaluate((element) => {
     const animations = element.getAnimations();
     const frames =
@@ -261,55 +261,39 @@ test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
   expect(descent[1]!.y).toBeGreaterThan(descent[0]!.y);
   const ray = page.locator(".dashboard-gold-ray").first();
   await expect(ray).toBeVisible();
-  expect(
-    await ray.evaluate((element) =>
-      parseFloat(getComputedStyle(element).width),
-    ),
-  ).toBeLessThan(3);
-  const rayAngles = await ray.evaluate((element) =>
-    (
-      (
-        element.getAnimations()[0]?.effect as KeyframeEffect | null
-      )?.getKeyframes() ?? []
-    )
-      .map(
-        (frame) => /rotate\((-?[\d.]+)deg\)/.exec(String(frame.transform))?.[1],
-      )
-      .filter(Boolean),
-  );
-  expect(new Set(rayAngles).size).toBe(1);
+  const flight = await ray.locator(".dashboard-beam-path").evaluate((path) => {
+    const beam = path as SVGPathElement;
+    return {
+      curve: beam.getAttribute("d"),
+      length: beam.getTotalLength(),
+      tail: parseFloat(getComputedStyle(beam).strokeDasharray),
+    };
+  });
+  expect(flight.curve).toContain(" C ");
+  expect(flight.tail).toBeLessThan(flight.length);
   const distances = await page.evaluate(() => {
-    const rayEnds = [
-      ...document.querySelectorAll<HTMLElement>(".dashboard-gold-ray"),
-    ]
-      .map((element) => {
-        const frames =
-          (
-            element.getAnimations()[0]?.effect as KeyframeEffect | null
-          )?.getKeyframes() ?? [];
-        const transform = String(frames.at(-1)?.transform ?? "");
-        const match = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
-        if (!match) return null;
-        return {
-          x: parseFloat(element.style.left) + Number(match[1]),
-          y: parseFloat(element.style.top) + Number(match[2]),
-        };
-      })
-      .filter((point): point is { x: number; y: number } => point !== null);
+    const ends = [
+      ...document.querySelectorAll<SVGPathElement>(
+        ".dashboard-gold-ray .dashboard-beam-path",
+      ),
+    ].map((path) => path.getPointAtLength(path.getTotalLength()));
     return [
       ...document.querySelectorAll<HTMLElement>(
         ".dashboard .card .chart:not(.chart-empty), .dashboard-maturity-table",
       ),
-    ].map((card) => {
-      const box = card.getBoundingClientRect();
-      const x = box.left + box.width / 2;
-      const y = box.top + box.height / 2;
+    ].map((target) => {
+      const box = target.getBoundingClientRect();
       return Math.min(
-        ...rayEnds.map((point) => Math.hypot(point.x - x, point.y - y)),
+        ...ends.map((end) =>
+          Math.hypot(
+            end.x - box.left - box.width / 2,
+            end.y - box.top - box.height / 2,
+          ),
+        ),
       );
     });
   });
-  expect(Math.max(...distances)).toBeLessThan(45);
+  expect(Math.max(...distances)).toBeLessThan(3);
   await expect(coin).toHaveCount(0);
   await expect(
     page.locator(
@@ -368,64 +352,146 @@ test("趋势图和后来新增的图表都接收金光并展开", async ({ page 
     expect(position.top).toBeGreaterThanOrEqual(0);
     expect(position.bottom).toBeLessThanOrEqual(position.height);
   }
-  const trendMiss = await page.evaluate(() => {
-    const chart = document.querySelector<HTMLElement>(
-      ".dashboard-trend .chart",
-    )!;
-    const target = chart.getBoundingClientRect();
-    const x = target.left + target.width / 2;
-    const y = target.top + target.height / 2;
-    return Math.min(
-      ...[...document.querySelectorAll<HTMLElement>(".dashboard-gold-ray")].map(
-        (ray) => {
-          const frames =
-            (
-              ray.getAnimations()[0]?.effect as KeyframeEffect | null
-            )?.getKeyframes() ?? [];
-          const match = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(
-            String(frames.at(-1)?.transform ?? ""),
-          );
-          if (!match) return Infinity;
+  for (const selector of [
+    ".dashboard-trend .chart",
+    ".dashboard-extra-chart .chart",
+  ]) {
+    const miss = await page.evaluate((selector) => {
+      const target = document.querySelector(selector)!.getBoundingClientRect();
+      return Math.min(
+        ...[
+          ...document.querySelectorAll<SVGPathElement>(
+            ".dashboard-gold-ray .dashboard-beam-path",
+          ),
+        ].map((path) => {
+          const end = path.getPointAtLength(path.getTotalLength());
           return Math.hypot(
-            parseFloat(ray.style.left) + Number(match[1]) - x,
-            parseFloat(ray.style.top) + Number(match[2]) - y,
+            end.x - target.left - target.width / 2,
+            end.y - target.top - target.height / 2,
           );
-        },
-      ),
-    );
-  });
-  expect(trendMiss).toBeLessThan(45);
-  const extraMiss = await page.evaluate(() => {
-    const chart = document.querySelector<HTMLElement>(
-      ".dashboard-extra-chart .chart",
-    )!;
-    const target = chart.getBoundingClientRect();
-    const x = target.left + target.width / 2;
-    const y = target.top + target.height / 2;
-    return Math.min(
-      ...[...document.querySelectorAll<HTMLElement>(".dashboard-gold-ray")].map(
-        (ray) => {
-          const frames =
-            (
-              ray.getAnimations()[0]?.effect as KeyframeEffect | null
-            )?.getKeyframes() ?? [];
-          const match = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(
-            String(frames.at(-1)?.transform ?? ""),
-          );
-          if (!match) return Infinity;
-          return Math.hypot(
-            parseFloat(ray.style.left) + Number(match[1]) - x,
-            parseFloat(ray.style.top) + Number(match[2]) - y,
-          );
-        },
-      ),
-    );
-  });
-  expect(extraMiss).toBeLessThan(45);
+        }),
+      );
+    }, selector);
+    expect(miss).toBeLessThan(3);
+  }
   await expect(page.locator(".dashboard-trend.is-unfolding")).toHaveCount(1);
   await expect(page.locator(".dashboard-extra-chart.is-unfolding")).toHaveCount(
     1,
   );
+});
+
+test("弧线抵达后出现涟漪与一次面板描边，结束后不残留", async ({ page }) => {
+  await page.goto("/app/");
+  await page.getByRole("button", { name: /聚焦储蓄存款/ }).click();
+  await page.waitForFunction(() =>
+    document.querySelector('.dashboard-impact-ripple[data-kind="capture"]'),
+  );
+  await expect(
+    page.locator('.dashboard-impact-ripple[data-kind="capture"]').first(),
+  ).toBeVisible();
+  await page.waitForFunction(() =>
+    document.querySelector(".dashboard-panel-outline"),
+  );
+  await expect(page.locator(".dashboard-panel-outline").first()).toBeVisible();
+  const border = page.locator(".dashboard-panel-outline rect").first();
+  expect(
+    await border.evaluate((rect) =>
+      parseFloat(getComputedStyle(rect).strokeDasharray),
+    ),
+  ).toBeGreaterThan(0);
+  await page.screenshot({
+    path: test.info().outputPath("chart-impact-desktop.png"),
+    fullPage: false,
+  });
+  await expect(page.locator(".dashboard-filter-coin")).toHaveCount(0);
+  await expect(
+    page.locator(
+      ".dashboard-beam, .dashboard-impact-ripple, .dashboard-panel-outline",
+    ),
+  ).toHaveCount(0);
+});
+
+test("手机弧线仍命中类别，连续点击及窗口变化不会残留旧光效", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app/");
+  await page.getByRole("button", { name: /聚焦储蓄存款/ }).click();
+  await expect(
+    page.locator(".dashboard-inbound-beam .dashboard-beam-path"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /聚焦基金/ }).click();
+  await expect(page.locator(".dashboard-inbound-beam")).toHaveCount(1);
+  await expect(page.locator(".dashboard-filter-coin")).toContainText("基金");
+  await page.setViewportSize({ width: 430, height: 900 });
+  await expect(
+    page.locator(
+      ".dashboard-beam, .dashboard-impact-ripple, .dashboard-panel-outline, .dashboard-filter-coin",
+    ),
+  ).toHaveCount(0);
+  await expect(page.locator(".dashboard-charts")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  ).toBeTruthy();
+});
+
+test("减少动态效果时直接筛选且不生成光效", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/app/");
+  await page.getByRole("button", { name: /聚焦储蓄存款/ }).click();
+  await expect(page).toHaveURL(/category=SAVINGS/);
+  await expect(page.locator(".dashboard-orbit-core strong")).toHaveText(
+    "¥680,000.00",
+  );
+  await expect(
+    page.locator(
+      ".dashboard-beam, .dashboard-impact-ripple, .dashboard-panel-outline, .dashboard-filter-coin",
+    ),
+  ).toHaveCount(0);
+});
+
+test("图表传导中开启减少动态效果后不再平滑回顶", async ({ page }) => {
+  await page.goto("/app/");
+  await page.getByRole("button", { name: /聚焦储蓄存款/ }).click();
+  await page.waitForFunction(() =>
+    document.querySelector(".dashboard-gold-ray"),
+  );
+  await page.evaluate(() => {
+    const calls: string[] = [];
+    const original = window.scrollTo.bind(window);
+    (window as Window & { motionScrollCalls?: string[] }).motionScrollCalls =
+      calls;
+    window.scrollTo = (options: ScrollToOptions | number = {}, y?: number) => {
+      if (typeof options === "number") original(options, y ?? 0);
+      else {
+        calls.push(options.behavior ?? "auto");
+        original(options);
+      }
+    };
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(
+    page.locator(
+      ".dashboard-beam, .dashboard-impact-ripple, .dashboard-panel-outline, .dashboard-filter-coin",
+    ),
+  ).toHaveCount(0);
+  await expect(page.locator(".dashboard-charts")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  // 覆盖原有500ms回顶定时器，确保偏好变化后不会再次自动平滑滚动。
+  await page.waitForTimeout(700);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as Window & { motionScrollCalls?: string[] }).motionScrollCalls,
+    ),
+  ).not.toContain("smooth");
 });
 
 test("游客各页面使用统一极光玻璃主题", async ({ page }) => {
@@ -519,7 +585,7 @@ test("成员新增编辑本人资产，其他人资产只读，手机没有页�
     page.getByRole("status").filter({ hasText: "资产已保存" }),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator(".card-list")).toBeVisible();
+  await expect(otherAssets.locator(".card-list")).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth + 1,

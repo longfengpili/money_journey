@@ -328,35 +328,67 @@
   animation: cockpit-coin-morph 600ms ease-in both;
 }
 
-.dashboard-inbound-beam {
+.dashboard-beam {
   position: fixed;
+  inset: 0;
   z-index: 1001;
-  height: 2px;
-  transform-origin: left center;
-  background: linear-gradient(
-    90deg,
-    #d77b2844,
-    #df9329d9 38%,
-    #fff1aa 78%,
-    #fffdf1
-  );
-  box-shadow:
-    0 0 4px 1px #e9a140b3,
-    0 0 13px 3px #f8c3648c;
+  overflow: visible;
+  width: 100vw;
+  height: 100vh;
   pointer-events: none;
-  will-change: clip-path, opacity;
 }
 
-.dashboard-inbound-beam::after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  right: -4px;
-  width: 8px;
-  height: 8px;
+.dashboard-beam-path {
+  stroke-width: 2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px #e9a140a6);
+}
+
+.dashboard-gold-ray .dashboard-beam-path {
+  stroke-width: 1.6;
+  opacity: 0.82;
+}
+
+.dashboard-beam-head {
+  fill: #fff6d2;
+  filter: drop-shadow(0 0 4px #efb650);
+}
+
+.dashboard-impact-ripple {
+  position: fixed;
+  z-index: 1002;
+  width: 48px;
+  height: 48px;
+  border: 1.5px solid #dfa348;
   border-radius: 50%;
-  background: #fff6cb;
-  box-shadow: 0 0 9px 3px #f5bd58bd;
+  box-shadow:
+    0 0 10px #f4ca7066,
+    inset 0 0 8px #f4ca7044;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.dashboard-impact-ripple[data-kind="chart"] {
+  width: 88px;
+  height: 88px;
+  border-color: #c7a5f2;
+  box-shadow:
+    0 0 14px #d0b7f766,
+    inset 0 0 10px #f4ca7044;
+}
+
+.dashboard-panel-outline {
+  position: fixed;
+  z-index: 1002;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.dashboard-panel-outline rect {
+  fill: none;
+  stroke: #b294e8;
+  stroke-width: 2;
+  filter: drop-shadow(0 0 4px #bea4ed99);
 }
 
 .dashboard-filter-coin-label {
@@ -374,24 +406,6 @@
   font-size: 12px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-
-.dashboard-gold-ray {
-  position: fixed;
-  z-index: 1001;
-  background: linear-gradient(
-    180deg,
-    transparent,
-    #e9a94966 22%,
-    #fff6cf 52%,
-    #f0b750b3 76%,
-    transparent
-  );
-  box-shadow:
-    0 0 5px #f6ce8799,
-    0 0 12px #f7c66b66;
-  pointer-events: none;
-  will-change: transform, opacity;
 }
 
 .dashboard .card.is-unfolding {

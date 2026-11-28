@@ -33,7 +33,7 @@ python manage.py test --settings=tests.settings
 python manage.py test tests.backend.funds --settings=tests.settings
 ```
 
-当前共 108 项测试。SQLite 跳过 2 项需要 MySQL 行锁或大额聚合精度特性的检查；完整验收需要在独立 MySQL 测试库运行。原来的应用标签（如 `manage.py test funds`）不再包含已迁移的测试，需改用 `tests.backend.funds`。
+当前共 121 项测试。SQLite 跳过 2 项需要 MySQL 行锁或大额聚合精度特性的检查；完整验收需要在独立 MySQL 测试库运行。原来的应用标签（如 `manage.py test funds`）不再包含已迁移的测试，需改用 `tests.backend.funds`。
 
 MySQL 验收须使用独立测试环境，并确认数据库连接和 `DATABASES['default']['TEST']['NAME']` 指向专用测试库。不要将服务器原业务库作为迁移试验或浏览器测试环境。
 
@@ -48,7 +48,7 @@ npm run build
 npm run format:check
 ```
 
-`npm test` 先检查前端测试的 TypeScript 类型，再运行顶层 `tests/frontend/unit/` 的 3 项单元测试。Vitest 和 Playwright 的配置入口保留在 `frontend/`，指向顶层测试目录。
+`npm test` 先检查前端测试的 TypeScript 类型，再运行顶层 `tests/frontend/unit/` 的 5 项单元测试。Vitest 和 Playwright 的配置入口保留在 `frontend/`，指向顶层测试目录。
 
 浏览器验收需要已运行的新版本独立测试站点、本机 Chrome 和隔离测试账号。在 PowerShell 中设置凭据文件后运行：
 
@@ -57,7 +57,7 @@ $env:MJ_E2E_CREDENTIALS='本机隔离测试账号文件的绝对路径.json'
 npm run test:e2e
 ```
 
-默认访问 `http://127.0.0.1:38000`，可通过 `MJ_BASE_URL` 修改。账号文件包含 `member`、`manager`、`other` 和 `unassigned` 样例，各项字段为 `id`、`username`、`password`。当前共 10 组流程，缺少相应凭据时部分业务流程会跳过，不可据此宣称全部验收通过。测试会在隔离库新增或更新样例资产、账号和快照。
+默认访问 `http://127.0.0.1:38000`，可通过 `MJ_BASE_URL` 修改。账号文件包含 `member`、`manager`、`other` 和 `unassigned` 样例，各项字段为 `id`、`username`、`password`。当前共 20 组流程，缺少相应凭据时部分业务流程会跳过，不可据此宣称全部验收通过。测试会在隔离库新增或更新样例资产、账号和快照。
 
 新截图和临时报告位于 `tests/artifacts/playwright/`。原有 `frontend/test-results/` 本地产物保留，没有清空；凭据、数据库备份、证书和私钥不得提交 Git。
 
@@ -65,3 +65,5 @@ npm run test:e2e
 
 - [组件化前端执行与验收记录](docs/2026-11-21-component-frontend-progress.md)
 - [测试目录整理计划与验证结果](docs/2026-11-21-test-layout-plan.md)
+
+- [资金总览弧线光效验收记录](docs/2026-11-28-dashboard-bezier-motion-verification.md)
