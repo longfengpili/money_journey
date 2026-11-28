@@ -287,43 +287,29 @@ function flyCoin(
         onComplete();
         return;
       }
-      const chartTargets = getLightTargets();
-      const groups: (typeof chartTargets)[] = [];
-      // 按视口可容纳的落点分组，等滚动结束后再发射该组光束。
-      for (const target of chartTargets) {
-        const group = groups.at(-1) ?? [];
-        const centers = [...group, target].map(
-          ({ impact }) => elementCenter(impact).y,
-        );
-        if (
-          !group.length ||
-          Math.max(...centers) - Math.min(...centers) > innerHeight - 128
-        ) {
-          groups.push([target]);
-        } else {
-          group.push(target);
+      const firstScreen = (targets: ReturnType<typeof getLightTargets>) => {
+        const bounds: DOMRect[] = [];
+        let first = Infinity;
+        let last = -Infinity;
+        // 只取开头能放在同一屏的落点，用于定位这一次下滑。
+        for (const { impact } of targets) {
+          const box = impact.getBoundingClientRect();
+          const y = box.top + box.height / 2;
+          first = Math.min(first, y);
+          last = Math.max(last, y);
+          if (bounds.length && last - first > innerHeight - 128) break;
+          bounds.push(box);
         }
-      }
-      const scrollToGroup = (group: typeof chartTargets) => {
-        const bounds = group.map(({ impact }) =>
-          impact.getBoundingClientRect(),
-        );
         const top = Math.min(...bounds.map((box) => box.top));
         const bottom = Math.max(...bounds.map((box) => box.bottom));
-        // 图表整体放不下时，确保每个落点仍在视口内。
-        return scrollToTargets(
-          bottom - top <= innerHeight - 128
-            ? bounds
-            : bounds.map(
-                (box) => new DOMRect(0, box.top + box.height / 2, 0, 0),
-              ),
-        );
+        return bottom - top <= innerHeight - 128
+          ? bounds
+          : bounds.map((box) => new DOMRect(0, box.top + box.height / 2, 0, 0));
       };
-      const [firstGroup, ...remainingGroups] = groups;
       const launchY = Math.min(centerY, innerHeight - 32);
       const launchOffsetY = offsetY + launchY - centerY;
       await Promise.all([
-        firstGroup ? scrollToGroup(firstGroup) : Promise.resolve(),
+        scrollToTargets(firstScreen(getLightTargets())),
         play(
           coin,
           [
@@ -338,10 +324,14 @@ function flyCoin(
         ),
       ]);
       if (stopped) return;
+      const visibleTargets = getLightTargets().filter(({ impact }) => {
+        const { x, y } = elementCenter(impact);
+        return x > 0 && x < innerWidth && y > 0 && y < innerHeight;
+      });
       const highlighted = new Set<HTMLElement>();
-      const launch = (group: typeof chartTargets) =>
+      const launch = () =>
         Promise.all(
-          group.map(async ({ impact, card }, index) => {
+          visibleTargets.map(async ({ impact, card }, index) => {
             const outline = highlighted.has(card) ? undefined : card;
             highlighted.add(card);
             let reveal: Promise<unknown> | undefined;
@@ -376,13 +366,8 @@ function flyCoin(
           ],
           220,
         ),
-        firstGroup ? launch(firstGroup) : Promise.resolve(),
+        launch(),
       ]);
-      for (const group of remainingGroups) {
-        await scrollToGroup(group);
-        if (stopped) return;
-        await launch(group);
-      }
       onComplete();
     } catch {
       // 连续点击或离开页面时取消当前动效。

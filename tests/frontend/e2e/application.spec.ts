@@ -383,8 +383,22 @@ test("趋势图和后来新增的图表都接收金光并展开", async ({ page 
   ).toHaveCount(1);
 });
 
-test("窄屏中每张图表和到期明细各有一次可见的弧线命中", async ({ page }) => {
+test("窄屏只在首次下滑后向当前屏幕的图表发射弧线", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
+  await page.addInitScript(() => {
+    const scroll = window.scrollTo.bind(window);
+    let downwardScrolls = 0;
+    window.scrollTo = (options: ScrollToOptions | number = {}, y?: number) => {
+      const top = typeof options === "number" ? y : options.top;
+      if (top !== undefined && top > window.scrollY + 2) {
+        document.documentElement.dataset.downwardScrolls = String(
+          ++downwardScrolls,
+        );
+      }
+      if (typeof options === "number") scroll(options, y ?? 0);
+      else scroll(options);
+    };
+  });
   await page.goto("/app/");
   await expect(
     page.locator(".dashboard-chart-card .chart").first(),
@@ -433,14 +447,24 @@ test("窄屏中每张图表和到期明细各有一次可见的弧线命中", as
   await expect(page.locator(".dashboard-charts")).toHaveAttribute(
     "aria-busy",
     "false",
-    { timeout: 25000 },
+    { timeout: 15000 },
   );
   const hits = await page
     .locator(".dashboard .chart, .dashboard-maturity-table")
     .evaluateAll((targets) =>
       targets.map((target) => target.getAttribute("data-visible-hits")),
     );
-  expect(hits).toEqual(["1", "1", "1", "1", "1"]);
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-downward-scrolls",
+    "1",
+  );
+  expect(hits[0]).toBe("1");
+  expect(hits.at(-1)).toBeNull();
+  expect(hits.every((hit) => hit === "1" || hit === null)).toBe(true);
+  const maturity = page.locator(".dashboard-maturity-table");
+  await maturity.scrollIntoViewIfNeeded();
+  await expect(maturity).toBeVisible();
+  await expect(page.locator(".dashboard-gold-ray")).toHaveCount(0);
 });
 
 test("弧线抵达后出现涟漪与一次面板描边，结束后不残留", async ({ page }) => {
