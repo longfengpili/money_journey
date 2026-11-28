@@ -183,6 +183,7 @@ test("罗盘中心金额随光点飞行变化", async ({ page }) => {
 });
 
 test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 2000 });
   await page.goto("/app/");
   const savings = page
     .getByRole("region", { name: "资金光环" })
@@ -378,6 +379,66 @@ test("趋势图和后来新增的图表都接收金光并展开", async ({ page 
   await expect(page.locator(".dashboard-extra-chart.is-unfolding")).toHaveCount(
     1,
   );
+});
+
+test("窄屏中每张图表和到期明细各有一次可见的弧线命中", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto("/app/");
+  await expect(
+    page.locator(".dashboard-chart-card .chart").first(),
+  ).toBeAttached();
+  await page.evaluate(() => {
+    // 模拟该图表在本轮筛选中没有数据。
+    const chart = document.querySelector(".dashboard-chart-card .chart")!;
+    chart.classList.add("chart-empty");
+    chart.replaceChildren(document.createTextNode("暂无数据"));
+    const targets = [
+      ...document.querySelectorAll(
+        ".dashboard .chart, .dashboard-maturity-table",
+      ),
+    ];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (
+            !(node instanceof HTMLElement) ||
+            !node.matches('.dashboard-impact-ripple[data-kind="chart"]')
+          )
+            continue;
+          const x = parseFloat(node.style.left);
+          const y = parseFloat(node.style.top);
+          if (x <= 0 || x >= innerWidth || y <= 0 || y >= innerHeight) continue;
+          for (const target of targets) {
+            const box = target.getBoundingClientRect();
+            if (
+              Math.hypot(
+                x - box.left - box.width / 2,
+                y - box.top - box.height / 2,
+              ) < 3
+            ) {
+              target.setAttribute(
+                "data-visible-hits",
+                String(Number(target.getAttribute("data-visible-hits")) + 1),
+              );
+            }
+          }
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true });
+  });
+  await page.getByRole("button", { name: /聚焦储蓄存款/ }).click();
+  await expect(page.locator(".dashboard-charts")).toHaveAttribute(
+    "aria-busy",
+    "false",
+    { timeout: 15000 },
+  );
+  const hits = await page
+    .locator(".dashboard .chart, .dashboard-maturity-table")
+    .evaluateAll((targets) =>
+      targets.map((target) => target.getAttribute("data-visible-hits")),
+    );
+  expect(hits).toEqual(["1", "1", "1", "1", "1"]);
 });
 
 test("弧线抵达后出现涟漪与一次面板描边，结束后不残留", async ({ page }) => {

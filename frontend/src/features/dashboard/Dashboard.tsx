@@ -7,7 +7,7 @@ import { Button, ErrorNotice, Loading, PageTitle } from "../../components/ui";
 import Filters from "../../components/Filters";
 import Chart from "../../components/Chart";
 import StackedChart from "../../components/StackedChart";
-import { createBeamMotion } from "./beamMotion";
+import { createBeamMotion, elementCenter } from "./beamMotion";
 
 const orbitColors = ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#b79eea"];
 
@@ -83,22 +83,40 @@ function flyCoin(
   coin.style.left = `${start.left + start.width / 2 - 22}px`;
   coin.style.top = `${start.top + start.height / 2 - 22}px`;
   const getLightTargets = () => {
-    const charts = Array.from(
-      dashboard?.querySelectorAll<HTMLCanvasElement>('canvas[role="img"]') ??
-        [],
-    ).map((canvas) => {
-      const impact = canvas.closest<HTMLElement>(".chart") ?? canvas;
-      return { impact, card: canvas.closest<HTMLElement>(".card") ?? impact };
-    });
-    const maturityTable = dashboard?.querySelector<HTMLElement>(
-      ".dashboard-maturity-table",
+    const elements =
+      dashboard?.querySelectorAll<HTMLElement>(
+        '.chart, canvas[role="img"], .dashboard-maturity-table',
+      ) ?? [];
+    const targets = new Set<HTMLElement>();
+    for (const element of elements) {
+      targets.add(element.closest<HTMLElement>(".chart") ?? element);
+    }
+    return [...targets].map((impact) => ({
+      impact,
+      card: impact.closest<HTMLElement>(".card") ?? impact,
+    }));
+  };
+  const scrollToTargets = (bounds: DOMRect[]) => {
+    if (!bounds.length) return Promise.resolve();
+    const top = Math.min(...bounds.map((box) => box.top));
+    const bottom = Math.max(...bounds.map((box) => box.bottom));
+    const targetScroll = Math.max(
+      0,
+      window.scrollY + (top + bottom - window.innerHeight) / 2,
     );
-    if (maturityTable)
-      charts.push({
-        impact: maturityTable,
-        card: maturityTable.closest<HTMLElement>(".card") ?? maturityTable,
-      });
-    return charts;
+    if (Math.abs(window.scrollY - targetScroll) <= 2) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        window.clearTimeout(timeout);
+        window.removeEventListener("scrollend", finish);
+        cancelScroll = null;
+        resolve();
+      };
+      const timeout = window.setTimeout(finish, 700);
+      cancelScroll = finish;
+      window.addEventListener("scrollend", finish, { once: true });
+      window.scrollTo({ top: targetScroll, behavior: "smooth" });
+    });
   };
   const play = (
     element: HTMLElement,
@@ -203,41 +221,43 @@ function flyCoin(
       coin.classList.remove("is-descending");
       point?.classList.remove("is-hit");
       spark?.classList.remove("is-transmuting");
-      const chartBounds = getLightTargets().map(({ impact }) =>
-        impact.getBoundingClientRect(),
-      );
-      let scrollFinished: Promise<void> = Promise.resolve();
-      if (chartBounds.length) {
-        const top =
-          Math.min(...chartBounds.map((bounds) => bounds.top)) + window.scrollY;
-        const bottom =
-          Math.max(...chartBounds.map((bounds) => bounds.bottom)) +
-          window.scrollY;
-        const span = bottom - top;
-        const padding = 64;
-        const targetScroll = Math.max(
-          0,
-          span <= window.innerHeight - padding * 2
-            ? top - (window.innerHeight - span) / 2
-            : top - padding,
+      const chartTargets = getLightTargets();
+      const groups: (typeof chartTargets)[] = [];
+      // 按视口可容纳的落点分组，等滚动结束后再发射该组光束。
+      for (const target of chartTargets) {
+        const group = groups.at(-1) ?? [];
+        const centers = [...group, target].map(
+          ({ impact }) => elementCenter(impact).y,
         );
-        if (Math.abs(window.scrollY - targetScroll) > 2) {
-          scrollFinished = new Promise((resolve) => {
-            const finish = () => {
-              window.clearTimeout(timeout);
-              window.removeEventListener("scrollend", finish);
-              cancelScroll = null;
-              resolve();
-            };
-            const timeout = window.setTimeout(finish, 700);
-            cancelScroll = finish;
-            window.addEventListener("scrollend", finish, { once: true });
-            window.scrollTo({ top: targetScroll, behavior: "smooth" });
-          });
+        if (
+          !group.length ||
+          Math.max(...centers) - Math.min(...centers) > innerHeight - 128
+        ) {
+          groups.push([target]);
+        } else {
+          group.push(target);
         }
       }
+      const scrollToGroup = (group: typeof chartTargets) => {
+        const bounds = group.map(({ impact }) =>
+          impact.getBoundingClientRect(),
+        );
+        const top = Math.min(...bounds.map((box) => box.top));
+        const bottom = Math.max(...bounds.map((box) => box.bottom));
+        // 图表整体放不下时，确保每个落点仍在视口内。
+        return scrollToTargets(
+          bottom - top <= innerHeight - 128
+            ? bounds
+            : bounds.map(
+                (box) => new DOMRect(0, box.top + box.height / 2, 0, 0),
+              ),
+        );
+      };
+      const [firstGroup, ...remainingGroups] = groups;
+      const launchY = Math.min(centerY, innerHeight - 32);
+      const launchOffsetY = offsetY + launchY - centerY;
       await Promise.all([
-        scrollFinished,
+        firstGroup ? scrollToGroup(firstGroup) : Promise.resolve(),
         play(
           coin,
           [
@@ -245,42 +265,49 @@ function flyCoin(
               transform: `translate(${offsetX}px, ${offsetY}px) scale(1) rotate(0)`,
             },
             {
-              transform: `translate(${offsetX}px, ${offsetY}px) scale(2.5) rotate(720deg)`,
+              transform: `translate(${offsetX}px, ${launchOffsetY}px) scale(2.5) rotate(720deg)`,
             },
           ],
           520,
         ),
       ]);
       if (stopped) return;
-      const chartTargets = getLightTargets();
       const highlighted = new Set<HTMLElement>();
-      const burst = chartTargets.map(({ impact, card }, index) => {
-        const outline = highlighted.has(card) ? undefined : card;
-        highlighted.add(card);
-        return beams.travel({ x: centerX, y: centerY }, impact, {
-          kind: "chart",
-          duration: 650 + Math.min(index, 5) * 25,
-          delay: index * 40,
-          card: outline,
-        });
-      });
+      const launch = (group: typeof chartTargets) =>
+        Promise.all(
+          group.map(({ impact, card }, index) => {
+            const outline = highlighted.has(card) ? undefined : card;
+            highlighted.add(card);
+            return beams.travel({ x: centerX, y: launchY }, impact, {
+              kind: "chart",
+              duration: 650 + Math.min(index, 5) * 25,
+              delay: index * 40,
+              card: outline,
+            });
+          }),
+        );
       await Promise.all([
         play(
           coin,
           [
             {
-              transform: `translate(${offsetX}px, ${offsetY}px) scale(2.5)`,
+              transform: `translate(${offsetX}px, ${launchOffsetY}px) scale(2.5)`,
               opacity: 1,
             },
             {
-              transform: `translate(${offsetX}px, ${offsetY}px) scale(3.3)`,
+              transform: `translate(${offsetX}px, ${launchOffsetY}px) scale(3.3)`,
               opacity: 0,
             },
           ],
           220,
         ),
-        ...burst,
+        firstGroup ? launch(firstGroup) : Promise.resolve(),
       ]);
+      for (const group of remainingGroups) {
+        await scrollToGroup(group);
+        if (stopped) return;
+        await launch(group);
+      }
       [...new Set(chartTargets.map(({ card }) => card))].forEach((card) => {
         card.classList.add("is-unfolding");
         card.addEventListener(
