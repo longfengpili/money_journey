@@ -7,11 +7,12 @@ import { Button, ErrorNotice, Loading, PageTitle } from "../../components/ui";
 import Filters from "../../components/Filters";
 import Chart from "../../components/Chart";
 import StackedChart from "../../components/StackedChart";
+import { lightChartMarks } from "../../components/chartMarkReveal";
 import { createBeamMotion, elementCenter } from "./beamMotion";
 
 const orbitColors = ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#b79eea"];
 const captureDuration = 420;
-const revealDuration = 3000;
+const revealDuration = 1000;
 
 function percentages(amounts: number[]): number[] {
   const total = amounts.reduce((sum, amount) => sum + amount, 0);
@@ -135,7 +136,7 @@ function flyCoin(
       duration,
       delay,
       easing: "ease-in-out",
-      fill: "forwards",
+      fill: "both",
     });
     animations.add(animation);
     if (onProgress) {
@@ -168,6 +169,36 @@ function flyCoin(
     coin.remove();
     point?.classList.remove("is-hit");
     spark?.classList.remove("is-transmuting");
+  };
+  const lightTarget = (target: HTMLElement, from: { x: number; y: number }) => {
+    const canvas =
+      target instanceof HTMLCanvasElement
+        ? target
+        : target.querySelector("canvas");
+    const drawing =
+      canvas &&
+      lightChartMarks(canvas, from, revealDuration, controller.signal);
+    if (drawing) return drawing;
+
+    const rows = [...target.querySelectorAll<HTMLElement>("tbody tr")];
+    const distance = (element: HTMLElement) => {
+      const { x, y } = elementCenter(element);
+      return Math.hypot(x - from.x, y - from.y);
+    };
+    const items = rows.length
+      ? rows.sort((a, b) => distance(a) - distance(b))
+      : [target];
+    const fade = items.length === 1 ? revealDuration : 350;
+    return Promise.all(
+      items.map((item, index) =>
+        play(
+          item,
+          [{ opacity: 0 }, { opacity: 1 }],
+          fade,
+          ((revealDuration - fade) * index) / Math.max(1, items.length - 1),
+        ),
+      ),
+    );
   };
   const finishImmediately = () => {
     if (stopped) return;
@@ -319,28 +350,11 @@ function flyCoin(
               duration: 650 + Math.min(index, 5) * 25,
               delay: index * 40,
               card: outline,
-              onImpact: ({ x, y }) => {
-                const bounds = impact.getBoundingClientRect();
-                const localX = x - bounds.left;
-                const localY = y - bounds.top;
-                const radius = Math.ceil(
-                  Math.hypot(
-                    Math.max(localX, bounds.width - localX),
-                    Math.max(localY, bounds.height - localY),
-                  ),
-                );
-                const origin = `at ${localX}px ${localY}px`;
+              onImpact: (point) => {
+                reveal = lightTarget(impact, point);
                 impact.dataset.chartRevealed = "";
                 revealedTargets.add(impact);
-                reveal = play(
-                  impact,
-                  [
-                    { clipPath: `circle(0px ${origin})` },
-                    { clipPath: `circle(${radius}px ${origin})` },
-                  ],
-                  revealDuration,
-                );
-                // 揭幕可能在光束结束前因切换筛选被取消。
+                // 点亮可能在光束结束前因切换筛选被取消。
                 void reveal.catch(() => {});
               },
             });

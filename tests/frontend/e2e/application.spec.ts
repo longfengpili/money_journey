@@ -485,16 +485,28 @@ test("弧线抵达后出现涟漪与一次面板描边，结束后不残留", as
   ).toHaveCount(0);
 });
 
-test("旧图表随第一段弧线淡出，新图表从命中点揭幕三秒", async ({ page }) => {
+test("旧图表同步淡出，新图形与到期明细逐项点亮一秒", async ({ page }) => {
   await page.route("**/api/v1/analytics/summary/**", async (route) => {
     if (!new URL(route.request().url()).searchParams.has("category")) {
       return route.continue();
     }
     const response = await route.fetch();
     const summary = await response.json();
-    await route.fulfill({ response, json: { ...summary, bank_summary: [] } });
+    await route.fulfill({
+      response,
+      json: {
+        ...summary,
+        bank_summary: [],
+        maturity_summary: Array.from({ length: 6 }, (_, index) => ({
+          month: `2027-0${index + 1}`,
+          record_count: 1,
+          total_amount: "100.00",
+        })),
+      },
+    });
   });
   await page.goto("/app/");
+  await page.setViewportSize({ width: 1440, height: 2000 });
   const chart = page.locator(".dashboard-chart-card .chart").first();
   await expect(chart.locator("canvas")).toBeAttached();
   await page.getByRole("button", { name: /聚焦储蓄存款/ }).click();
@@ -509,21 +521,45 @@ test("旧图表随第一段弧线淡出，新图表从命中点揭幕三秒", as
   await expect(chart).toBeHidden();
   await expect(chart).toHaveClass(/chart-empty/);
   await expect(chart).toHaveAttribute("data-chart-revealed", "");
-  const reveal = await chart.evaluate((element) => {
-    for (const animation of element.getAnimations()) {
-      const frames = (animation.effect as KeyframeEffect).getKeyframes();
-      if (String(frames[0]?.clipPath).startsWith("circle(0px at")) {
-        return animation.effect?.getTiming().duration;
+  const doughnut = page.locator(".dashboard-chart-card .chart").nth(1);
+  await expect(doughnut).toHaveAttribute("data-chart-revealed", "");
+  const paintedPixels = () =>
+    doughnut.locator("canvas").evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const { data } = canvas
+        .getContext("2d")!
+        .getImageData(0, 0, canvas.width, canvas.height);
+      let count = 0;
+      for (let index = 3; index < data.length; index += 4) {
+        if (data[index] > 200) count++;
       }
-    }
-  });
-  expect(reveal).toBe(3000);
+      return count;
+    });
+  const pixelsAtImpact = await paintedPixels();
+  const maturity = page.locator(".dashboard-maturity-table");
+  await expect(maturity).toHaveAttribute("data-chart-revealed", "");
+  const timings = await maturity
+    .locator("tbody tr")
+    .evaluateAll((rows) =>
+      rows.map(
+        (row) =>
+          row
+            .getAnimations()
+            .map((animation) =>
+              Number(animation.effect?.getComputedTiming().endTime),
+            )[0],
+      ),
+    );
+  expect(timings).toHaveLength(6);
+  expect(Math.max(...timings)).toBe(1000);
+  expect(timings[2]).toBeLessThan(timings[0]);
   await expect(page.locator(".dashboard-charts")).toHaveAttribute(
     "aria-busy",
     "false",
     { timeout: 20000 },
   );
   await expect(chart).toBeVisible();
+  expect(await paintedPixels()).toBeGreaterThan(pixelsAtImpact);
 });
 
 test("手机弧线仍命中类别，连续点击及窗口变化不会残留旧光效", async ({

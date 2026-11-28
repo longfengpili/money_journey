@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import ChartJS from "chart.js/auto";
 import { money } from "../lib/money";
+import { chartMarkReveal } from "./chartMarkReveal";
 
 export default function Chart({
   title,
@@ -57,6 +58,7 @@ export default function Chart({
           },
         ],
       },
+      plugins: [chartMarkReveal],
       options: {
         responsive: true,
         maintainAspectRatio: false,

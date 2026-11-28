@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import ChartJS from "chart.js/auto";
 import { money } from "../lib/money";
+import { chartMarkReveal } from "./chartMarkReveal";
 
 const colors = [
   "#3559e0",
@@ -38,6 +39,7 @@ export default function StackedChart({
           maxBarThickness: 32,
         })),
       },
+      plugins: [chartMarkReveal],
       options: {
         responsive: true,
         maintainAspectRatio: false,
