@@ -166,9 +166,10 @@ export function createBeamMotion() {
         duration: number;
         delay?: number;
         card?: HTMLElement;
+        onImpact?: (point: Point) => void;
       },
     ) {
-      const { kind, duration, delay = 0, card } = options;
+      const { kind, duration, delay = 0, card, onImpact } = options;
       const tailDuration = kind === "chart" ? 320 : 150;
       const layer = add(
         svgElement("svg", {
@@ -242,6 +243,7 @@ export function createBeamMotion() {
           if (kind === "chart") layer.style.opacity = String(fade);
           head.setAttribute("opacity", String(kind === "chart" ? 1 : fade));
           if (elapsed >= duration && !landing) {
+            onImpact?.(to);
             landing = impact(target, kind, card);
             // 取消时落点反馈可能早于尾迹Promise被拒绝，立即注册处理。
             void landing.catch(() => {});

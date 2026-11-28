@@ -295,12 +295,12 @@ test("金币内容随类别筛选与恢复全量切换", async ({ page }) => {
     });
   });
   expect(Math.max(...distances)).toBeLessThan(3);
-  await expect(coin).toHaveCount(0);
   await expect(
     page.locator(
-      ".dashboard-chart-card.is-unfolding, .dashboard-maturity.is-unfolding",
+      ".dashboard .chart[data-chart-revealed], .dashboard-maturity-table[data-chart-revealed]",
     ),
-  ).toHaveCount(4);
+  ).toHaveCount(5);
+  await expect(coin).toHaveCount(0);
   await savings.click();
   await expect(coin).toContainText("全部资产");
   await expect(coin).toContainText("100%");
@@ -375,10 +375,12 @@ test("趋势图和后来新增的图表都接收金光并展开", async ({ page 
     }, selector);
     expect(miss).toBeLessThan(3);
   }
-  await expect(page.locator(".dashboard-trend.is-unfolding")).toHaveCount(1);
-  await expect(page.locator(".dashboard-extra-chart.is-unfolding")).toHaveCount(
-    1,
-  );
+  await expect(
+    page.locator(".dashboard-trend .chart[data-chart-revealed]"),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(".dashboard-extra-chart .chart[data-chart-revealed]"),
+  ).toHaveCount(1);
 });
 
 test("窄屏中每张图表和到期明细各有一次可见的弧线命中", async ({ page }) => {
@@ -431,7 +433,7 @@ test("窄屏中每张图表和到期明细各有一次可见的弧线命中", as
   await expect(page.locator(".dashboard-charts")).toHaveAttribute(
     "aria-busy",
     "false",
-    { timeout: 15000 },
+    { timeout: 25000 },
   );
   const hits = await page
     .locator(".dashboard .chart, .dashboard-maturity-table")
@@ -481,6 +483,47 @@ test("弧线抵达后出现涟漪与一次面板描边，结束后不残留", as
       ".dashboard-beam, .dashboard-impact-ripple, .dashboard-panel-outline",
     ),
   ).toHaveCount(0);
+});
+
+test("旧图表随第一段弧线淡出，新图表从命中点揭幕三秒", async ({ page }) => {
+  await page.route("**/api/v1/analytics/summary/**", async (route) => {
+    if (!new URL(route.request().url()).searchParams.has("category")) {
+      return route.continue();
+    }
+    const response = await route.fetch();
+    const summary = await response.json();
+    await route.fulfill({ response, json: { ...summary, bank_summary: [] } });
+  });
+  await page.goto("/app/");
+  const chart = page.locator(".dashboard-chart-card .chart").first();
+  await expect(chart.locator("canvas")).toBeAttached();
+  await page.getByRole("button", { name: /聚焦储蓄存款/ }).click();
+  await expect(page.locator(".dashboard-inbound-beam")).toBeAttached();
+  expect(
+    await chart.evaluate((element) =>
+      element
+        .getAnimations()
+        .some((animation) => animation.effect?.getTiming().duration === 420),
+    ),
+  ).toBe(true);
+  await expect(chart).toBeHidden();
+  await expect(chart).toHaveClass(/chart-empty/);
+  await expect(chart).toHaveAttribute("data-chart-revealed", "");
+  const reveal = await chart.evaluate((element) => {
+    for (const animation of element.getAnimations()) {
+      const frames = (animation.effect as KeyframeEffect).getKeyframes();
+      if (String(frames[0]?.clipPath).startsWith("circle(0px at")) {
+        return animation.effect?.getTiming().duration;
+      }
+    }
+  });
+  expect(reveal).toBe(3000);
+  await expect(page.locator(".dashboard-charts")).toHaveAttribute(
+    "aria-busy",
+    "false",
+    { timeout: 20000 },
+  );
+  await expect(chart).toBeVisible();
 });
 
 test("手机弧线仍命中类别，连续点击及窗口变化不会残留旧光效", async ({

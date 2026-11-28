@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useResource } from "../../lib/resource";
 import type { Summary } from "../../lib/types";
@@ -10,6 +10,8 @@ import StackedChart from "../../components/StackedChart";
 import { createBeamMotion, elementCenter } from "./beamMotion";
 
 const orbitColors = ["#6966e8", "#2ccbbb", "#ffad6f", "#7ab6ff", "#b79eea"];
+const captureDuration = 420;
+const revealDuration = 3000;
 
 function percentages(amounts: number[]): number[] {
   const total = amounts.reduce((sum, amount) => sum + amount, 0);
@@ -32,9 +34,11 @@ function flyCoin(
   percent: number,
   onMorphProgress: (progress: number) => void,
   onComplete: () => void,
+  onFadeOut: () => void,
+  waitForChartData: (signal: AbortSignal) => Promise<void>,
 ) {
   const charts = dashboard?.querySelector<HTMLElement>(".dashboard-charts");
-  if (!charts) {
+  if (!dashboard || !charts) {
     onComplete();
     return () => {};
   }
@@ -65,6 +69,8 @@ function flyCoin(
   const offsetX = centerX - start.left - start.width / 2;
   const offsetY = centerY - start.top - start.height / 2;
   const animations = new Set<Animation>();
+  const controller = new AbortController();
+  const revealedTargets = new Set<HTMLElement>();
   const beams = createBeamMotion();
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let cancelScroll: (() => void) | null = null;
@@ -147,6 +153,9 @@ function flyCoin(
   const cleanup = () => {
     if (stopped) return;
     stopped = true;
+    controller.abort();
+    delete dashboard.dataset.chartTransition;
+    revealedTargets.forEach((target) => delete target.dataset.chartRevealed);
     animations.forEach((animation) => animation.cancel());
     if (progressFrame !== null) window.cancelAnimationFrame(progressFrame);
     beams.dispose();
@@ -170,17 +179,37 @@ function flyCoin(
   reducedMotion.addEventListener("change", finishImmediately);
   void (async () => {
     try {
-      if (point) {
-        await beams.travel(
-          {
-            x: sourceBounds.left + sourceBounds.width / 2,
-            y: sourceBounds.top + sourceBounds.height / 2,
-          },
-          point,
-          { kind: "capture", duration: 420 },
+      const fades = getLightTargets().map(({ impact }) => {
+        const animation = impact.animate(
+          [{ opacity: getComputedStyle(impact).opacity }, { opacity: 0 }],
+          { duration: captureDuration, easing: "ease-out", fill: "forwards" },
         );
-        point.classList.add("is-hit");
-      }
+        animations.add(animation);
+        return animation;
+      });
+      const capture = point
+        ? beams.travel(
+            {
+              x: sourceBounds.left + sourceBounds.width / 2,
+              y: sourceBounds.top + sourceBounds.height / 2,
+            },
+            point,
+            { kind: "capture", duration: captureDuration },
+          )
+        : Promise.resolve();
+      await Promise.all([
+        capture,
+        Promise.all(fades.map((fade) => fade.finished)).then(() => {
+          if (stopped) return;
+          dashboard.dataset.chartTransition = "";
+          fades.forEach((fade) => {
+            fade.cancel();
+            animations.delete(fade);
+          });
+          onFadeOut();
+        }),
+      ]);
+      point?.classList.add("is-hit");
       coin.classList.add("is-morphing");
       document.body.append(coin);
       await play(
@@ -221,6 +250,12 @@ function flyCoin(
       coin.classList.remove("is-descending");
       point?.classList.remove("is-hit");
       spark?.classList.remove("is-transmuting");
+      await waitForChartData(controller.signal);
+      if (stopped) return;
+      if (!charts.isConnected) {
+        onComplete();
+        return;
+      }
       const chartTargets = getLightTargets();
       const groups: (typeof chartTargets)[] = [];
       // 按视口可容纳的落点分组，等滚动结束后再发射该组光束。
@@ -275,15 +310,41 @@ function flyCoin(
       const highlighted = new Set<HTMLElement>();
       const launch = (group: typeof chartTargets) =>
         Promise.all(
-          group.map(({ impact, card }, index) => {
+          group.map(async ({ impact, card }, index) => {
             const outline = highlighted.has(card) ? undefined : card;
             highlighted.add(card);
-            return beams.travel({ x: centerX, y: launchY }, impact, {
+            let reveal: Promise<unknown> | undefined;
+            await beams.travel({ x: centerX, y: launchY }, impact, {
               kind: "chart",
               duration: 650 + Math.min(index, 5) * 25,
               delay: index * 40,
               card: outline,
+              onImpact: ({ x, y }) => {
+                const bounds = impact.getBoundingClientRect();
+                const localX = x - bounds.left;
+                const localY = y - bounds.top;
+                const radius = Math.ceil(
+                  Math.hypot(
+                    Math.max(localX, bounds.width - localX),
+                    Math.max(localY, bounds.height - localY),
+                  ),
+                );
+                const origin = `at ${localX}px ${localY}px`;
+                impact.dataset.chartRevealed = "";
+                revealedTargets.add(impact);
+                reveal = play(
+                  impact,
+                  [
+                    { clipPath: `circle(0px ${origin})` },
+                    { clipPath: `circle(${radius}px ${origin})` },
+                  ],
+                  revealDuration,
+                );
+                // 揭幕可能在光束结束前因切换筛选被取消。
+                void reveal.catch(() => {});
+              },
             });
+            await reveal;
           }),
         );
       await Promise.all([
@@ -308,14 +369,6 @@ function flyCoin(
         if (stopped) return;
         await launch(group);
       }
-      [...new Set(chartTargets.map(({ card }) => card))].forEach((card) => {
-        card.classList.add("is-unfolding");
-        card.addEventListener(
-          "animationend",
-          () => card.classList.remove("is-unfolding"),
-          { once: true },
-        );
-      });
       onComplete();
     } catch {
       // 连续点击或离开页面时取消当前动效。
@@ -338,7 +391,9 @@ export default function Dashboard() {
   const [animationDone, setAnimationDone] = useState(false);
   const dashboardRef = useRef<HTMLDivElement>(null);
   const coinCleanupRef = useRef<(() => void) | null>(null);
-  const heldDataRef = useRef<Summary | null>(null);
+  const [heldData, setHeldData] = useState<Summary | null>(null);
+  const chartDataReady = useRef(false);
+  const resolveChartData = useRef<(() => void) | null>(null);
   const returnTopTimerRef = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -367,12 +422,28 @@ export default function Dashboard() {
   const trend = useResource<{
     results: { snapshot_date: string; total_amount: string }[];
   }>("/analytics/trend/" + query, version, true);
+  useLayoutEffect(() => {
+    chartDataReady.current = heldData === null && !state.loading;
+    if (chartDataReady.current) resolveChartData.current?.();
+  }, [heldData, state.loading]);
+  const waitForChartData = (signal: AbortSignal) => {
+    if (chartDataReady.current || signal.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        signal.removeEventListener("abort", finish);
+        resolveChartData.current = null;
+        resolve();
+      };
+      resolveChartData.current = finish;
+      signal.addEventListener("abort", finish, { once: true });
+    });
+  };
   useEffect(() => {
     if (!transitioning || !animationDone || state.loading) return;
     setTransitioning(false);
     setAnimationDone(false);
     setAnimatedTotal(null);
-    heldDataRef.current = null;
+    setHeldData(null);
     if (state.error) return;
     returnTopTimerRef.current = window.setTimeout(() => {
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
@@ -411,8 +482,7 @@ export default function Dashboard() {
         <Button onClick={() => setVersion(version + 1)}>重新读取</Button>
       </>
     );
-  const data =
-    transitioning && heldDataRef.current ? heldDataRef.current : state.data;
+  const data = heldData ?? state.data;
   const compassData = compass.data;
   const selectedCategory = filters.get("category");
   const trendRows = trend.data?.results ?? [];
@@ -484,7 +554,7 @@ export default function Dashboard() {
     !data.demo && filters.get("savings_status") !== "ACTIVE";
   return (
     <div
-      className={`dashboard${state.loading || transitioning ? " dashboard-filtering" : ""}`}
+      className={`dashboard${state.loading && !transitioning ? " dashboard-filtering" : ""}`}
       ref={dashboardRef}
     >
       <PageTitle
@@ -598,7 +668,7 @@ export default function Dashboard() {
                       !window.matchMedia("(prefers-reduced-motion: reduce)")
                         .matches
                     ) {
-                      heldDataRef.current = data;
+                      setHeldData(data);
                       setTransitioning(true);
                       setAnimationDone(false);
                       setAnimatedTotal(startAmount);
@@ -618,11 +688,13 @@ export default function Dashboard() {
                             ),
                           ),
                         () => setAnimationDone(true),
+                        () => setHeldData(null),
+                        waitForChartData,
                       );
                     } else {
                       setTransitioning(false);
                       setAnimationDone(false);
-                      heldDataRef.current = null;
+                      setHeldData(null);
                       setAnimatedTotal(null);
                     }
                     const next = new URLSearchParams(filters);
@@ -692,6 +764,7 @@ export default function Dashboard() {
               window.clearTimeout(returnTopTimerRef.current);
             setTransitioning(false);
             setAnimationDone(false);
+            setHeldData(null);
             setAnimatedTotal(null);
             setParams(next);
           }}
