@@ -1,7 +1,9 @@
 import json
+from datetime import date, timedelta
 
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.utils import timezone
 
 from accounts.models import UserProfile
 from funds.models import FundRecord
@@ -130,3 +132,40 @@ class FundApiTests(TestCase):
         self.assertEqual(savings["count"], 2)
         self.assertEqual(len(savings["results"]), 1)
         self.assertEqual(savings["results"][0]["category"], "SAVINGS")
+
+    def test_group_defaults_sort_before_pagination(self):
+        self.client.force_login(self.manager)
+        older_asset = FundRecord.objects.create(
+            user=self.other, bank="ICBC", category="FUND", amount="1"
+        )
+        FundRecord.objects.filter(pk=older_asset.pk).update(
+            updated_at=timezone.now() - timedelta(days=1)
+        )
+        savings_ids = []
+        for due_date, amount in (
+            (None, "300"),
+            (date(2027, 6, 1), "200"),
+            (date(2027, 2, 1), "100"),
+        ):
+            record = FundRecord.objects.create(
+                user=self.other,
+                bank="ICBC",
+                category="SAVINGS",
+                due_date=due_date,
+                amount=amount,
+            )
+            savings_ids.append(record.pk)
+
+        def ids(group, page=1):
+            response = self.client.get(
+                "/api/v1/funds/",
+                {"category_group": group, "page": page, "page_size": 1},
+            )
+            self.assertEqual(response.status_code, 200)
+            return [row["id"] for row in response.json()["results"]]
+
+        self.assertEqual(ids("non_savings"), [older_asset.pk, self.asset.pk])
+        self.assertEqual(
+            [ids("savings", page) for page in (1, 2, 3)],
+            [[pk] for pk in reversed(savings_ids)],
+        )

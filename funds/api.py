@@ -2,7 +2,7 @@
 
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.forms.models import model_to_dict
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -64,12 +64,18 @@ def asset_query(params):
         )
         if value:
             records = records.filter(**{field: value})
-    ordering = params.get("ordering", "-amount")
+    ordering = params.get("ordering")
+    if ordering is None:
+        group = params.get("category_group")
+        if group == "savings":
+            return records.order_by(F("due_date").asc(nulls_last=True), "pk")
+        ordering = "updated_at" if group == "non_savings" else "-amount"
     if ordering not in (
         "amount",
         "-amount",
         "due_date",
         "-due_date",
+        "updated_at",
         "id",
         "-id",
     ):

@@ -159,8 +159,10 @@ export default function Funds() {
   const options = useResource<FundOptions>("/funds/options/");
   const nonSavingsParams = new URLSearchParams(params);
   nonSavingsParams.delete("page");
+  nonSavingsParams.delete("ordering");
   nonSavingsParams.set("category_group", "non_savings");
   const savingsParams = new URLSearchParams(params);
+  savingsParams.delete("ordering");
   savingsParams.set("category_group", "savings");
   const nonSavingsState = useResource<Page>(
     "/funds/?" + nonSavingsParams.toString(),
@@ -226,29 +228,9 @@ export default function Funds() {
         nonSavings &&
         savingsPage && (
           <section className="card">
-            <div
-              className="actions"
-              style={{ justifyContent: "space-between", marginBottom: 20 }}
-            >
-              <h2 style={{ margin: 0 }}>
-                共 {nonSavings.count + savingsPage.count} 条记录
-              </h2>
-              <select
-                aria-label="资产排序"
-                style={{ width: "auto" }}
-                value={params.get("ordering") || "-amount"}
-                onChange={(event) => {
-                  const next = new URLSearchParams(params);
-                  next.set("ordering", event.target.value);
-                  next.delete("page");
-                  setParams(next);
-                }}
-              >
-                <option value="-amount">金额从高到低</option>
-                <option value="amount">金额从低到高</option>
-                <option value="due_date">到期日从早到晚</option>
-              </select>
-            </div>
+            <h2 style={{ margin: "0 0 20px" }}>
+              共 {nonSavings.count + savingsPage.count} 条记录
+            </h2>
             <AssetGroup
               title="非储蓄类资产"
               savings={false}
