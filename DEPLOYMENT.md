@@ -2,6 +2,41 @@
 
 本文档提供使用Docker部署Money Journey应用的详细说明。
 
+## 部署到 NAS（AI 操作指令）
+
+在本项目中收到「部署到 NAS」时，按下面的流程执行。该指令授权推送待部署的提交，并更新 NAS 上的 MJ Web 服务。需要把未提交改动纳入部署时，遵循本次的提交授权。
+
+```text
+请通过 SSH 管理 NAS 上的 Money Journey（MJ）。
+
+环境
+- 本机仓库：D:\github\money_journey
+- NAS SSH：root@192.168.31.6，端口 30022
+- NAS 部署目录：/volume1/docker/money_journey
+- Git 远端：git@github.com:longfengpili/money_journey.git，部署分支 main
+- NAS 仓库属主：longfengpili
+- Compose 项目：money_journey，使用 docker-compose.prod.yml 和 NAS 已有的 .env
+- Web 服务：web，容器名：money_journey_web
+- NAS 本机健康端点：http://127.0.0.1:38000/health/
+
+连接与权限
+- 使用本机已有 SSH 密钥，以 BatchMode=yes 和 StrictHostKeyChecking=yes 登录。若密钥登录失败或主机指纹不匹配，暂停并报告原因。
+- 在 NAS 上以仓库属主执行 Git，例如 sudo -H -u longfengpili git status。用 root 执行现有 Docker 部署命令。
+- 「只读检查」只检查状态。配置和数据库管理操作以本次明确授权为准，应用启动流程中的例行迁移沿用现有配置。
+- 不输出私钥、密码或 .env 内容。保留 NAS 上的未跟踪文件，包括备份脚本。
+
+部署顺序（仅在我明确要求部署时执行）
+1. 核对本机改动范围和目标版本，运行相关测试。若我同时要求提交，提交本次改动。若未提交改动会影响本次目标版本，先说明。
+2. 先推送到远端 main，确认远端已收到目标提交。
+3. 登录 NAS，在部署目录核对分支、远端和已跟踪的本地改动。以仓库属主运行 git pull --ff-only origin main，确认 NAS HEAD 与远端目标提交一致。若有已跟踪的本地改动、无法快进或提交不一致，暂停并报告。
+4. 用 NAS 拉取的提交构建镜像。构建上下文只取 Git 跟踪的文件，例如使用 git archive。在镜像构建成功后，沿用 .env 和现有 Compose 项目，只更新 web 服务。
+5. 等待新容器变为 healthy，再检查 /health/。报告远端提交号、NAS 实际部署版本、健康检查结果及构建方式。
+
+如果 NAS 下载依赖卡住，可以用同一 Git 提交在本机编译前端，传到 NAS 后核对 SHA-256，再与 NAS 拉取的后端代码一起在 NAS 上构建。只有依赖和运行环境兼容时才复用现有运行时镜像，并说明本次实际使用的方式。
+
+当前任务：部署到 NAS
+```
+
 ## 组件化前端部署（2026-11-21）
 
 Dockerfile 首阶段构建 React 前端，运行阶段只保留 Python 与静态产物，不运行 Node 服务。前端位于 `/opt/money_journey_frontend`，避免开发环境的 `.:/app` 源码挂载遮挡。`/app/` 由 Django 提供入口，`/static/app/` 由 WhiteNoise 发布，`/api/v1/` 为接口，`/admin/` 保持系统维护用途。
